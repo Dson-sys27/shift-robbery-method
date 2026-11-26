@@ -19,5 +19,6 @@ func _input(event: InputEvent) -> void:
 				sprite.play("loser")
 				racha += 1
 				p += 0.005
+			emit_alert()
 			await sprite.animation_finished
 			sprite.play("off")

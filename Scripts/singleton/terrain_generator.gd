@@ -45,42 +45,26 @@ const TILE_PATTERNS : Dictionary = {
 		#index = -1
 	#return index
 	
-#Solución dibujado en varias capas
-func draw_terrain():
-	floor_layer()
-	side_walls_layer()
-	bottom_wall_layer()
-	
-func floor_layer():
-	var pattern : TileMapPattern
-	pattern = casino_layer.tile_set.get_pattern(TILE_PATTERNS.get("floor"))
-	for x in map_size:	
-		for y in map_size:
-			casino_layer.set_pattern(Vector2(x, y), pattern)
+# Draws the logical grid into the existing TileMapLayer.
+func draw_terrain() -> void:
+	var grid: CasinoGrid = GameManager.grid
+	if casino_layer == null or casino_layer.tile_set == null or grid == null:
+		return
+	casino_layer.clear()
+	for cell in grid.get_all_cells():
+		var index: int = TILE_PATTERNS["floor"] if grid.is_walkable(cell) else _wall_pattern(cell, grid)
+		casino_layer.set_pattern(Vector2i(cell.x, cell.y), casino_layer.tile_set.get_pattern(index))
 
-func bottom_wall_layer():
-	var pattern : TileMapPattern
-	var pattern_index : int
-	for x in map_size + 1:
-		if(x == 0):
-			pattern_index = TILE_PATTERNS.get("left_corner")
-		elif(x == map_size):
-			pattern_index = TILE_PATTERNS.get("right_corner")
-		else:
-			pattern_index = TILE_PATTERNS.get("bottom_wall")
-		pattern = casino_layer.tile_set.get_pattern(pattern_index)
-		casino_layer.set_pattern(Vector2(x, 0), pattern)
 
-func side_walls_layer():
-	var pattern_1 : TileMapPattern
-	var pattern_2 : TileMapPattern
-	var index_1 : int
-	var index_2 : int
-	index_1 = TILE_PATTERNS.get("left_wall")
-	index_2 = TILE_PATTERNS.get("right_wall")
-	pattern_1 = casino_layer.tile_set.get_pattern(index_1)
-	pattern_2 = casino_layer.tile_set.get_pattern(index_2)
-	for y in map_size:
-		casino_layer.set_pattern(Vector2(0, y), pattern_1)
-		casino_layer.set_pattern(Vector2(map_size, y), pattern_2)
-	
+func _wall_pattern(cell: Vector2i, grid: CasinoGrid) -> int:
+	if cell.x == 0 and cell.y == 0:
+		return TILE_PATTERNS["left_corner"]
+	if cell.x == grid.width - 1 and cell.y == 0:
+		return TILE_PATTERNS["right_corner"]
+	if cell.x == 0:
+		return TILE_PATTERNS["left_wall"]
+	if cell.x == grid.width - 1:
+		return TILE_PATTERNS["right_wall"]
+	# Internal room walls use the horizontal wall pattern for this prototype.
+	return TILE_PATTERNS["bottom_wall"]
+

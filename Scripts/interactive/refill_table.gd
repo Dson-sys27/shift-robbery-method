@@ -12,3 +12,4 @@ func _input(event: InputEvent) -> void:
 			drink.visible = false
 			particle_system.emitting = true
 			used = true
+			emit_alert()
