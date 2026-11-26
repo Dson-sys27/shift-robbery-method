@@ -223,14 +223,14 @@ Día N → SEARCH (inspeccionar y trazar ruta) → HEIST (turnos) → Dinero
 ## 7. Mundo y niveles
 
 ### 7.1 Estructura ✅
-Cada robo es un nivel formado por **salas creadas a mano que se unen aleatoriamente**. Invest es un menú entre días.
+Cada robo es un nivel formado por **salas cuadradas generadas proceduralmente y unidas con la semilla de la run**. Invest es un menú entre días. (Cambio aprobado por David el 2026-11-26; antes eran salas hechas a mano.)
 
 ### 7.2 Localizaciones ✅
 **Banco, Museo y Casino.**
 - ❓ P91: ¿Cómo se reparten por días (aleatorio, en orden, una por partida)? ¿Cada una tiene sus propias salas y tipos de botín?
 
 ### 7.3 Generación de niveles
-- ✅ Salas a mano + unión aleatoria. ❓ P87 (nº de salas, tamaño, conectores, entrada/salida, presupuesto de seguridad).
+- ✅ Salas cuadradas generadas proceduralmente + unión aleatoria con semilla. ❓ P87 (nº de salas, tamaño, conectores, entrada/salida, presupuesto de seguridad).
 - ✅ El **tamaño del mapa crece** con los días (5.7).
 
 ---
@@ -367,6 +367,9 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | S5 | Al acabar el último día se pasa a una pantalla de fin de run; luego, vuelta al menú | P85 | `RunManager.advance()` | IA de Daniel · 2026-11-26 |
 | S6 | Cada error se registra con un identificador y un peso numérico; el escalado por día aún no se aplica | 5.1.3, 5.7 | `RunLog.add_error()` | IA de Daniel · 2026-11-26 |
 | S7 | La partida se puede reproducir con una semilla (misma semilla = misma run) | 12.3, P93 | `RunManager.run_seed` | IA de Daniel · 2026-11-26 |
+| S8 | El casino se genera 100% proceduralmente con salas cuadradas conectadas por corredores, en lugar de salas hechas a mano | 7.1, 7.3, P87 | `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd` | IA de David · 2026-11-26 |
+| S9 | Ser visto por un NPC registra un error en `RunLog` con peso según la distancia, en vez de terminar la run en el acto | P77, P78, P95 | `Scenes/npcs/stalker.gd`, `Scripts/core/run_log.gd` | IA de David · 2026-11-26 |
+| S10 | Peso por distancia: 1 celda = 1.0; 2–3 celdas = 0.4; más de 3 = solo aviso sin error (0.0). La distancia queda en el id del error | P77 | `Scenes/npcs/stalker.gd` | IA de David · 2026-11-26 |
 
 ### 16.4 Historial de cambios
 | Versión | Fecha | Cambios |
@@ -376,3 +379,4 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | 0.3 | 2026-11-26 | Integradas P1–P3, P39–P45, P48, P50–P55, P63–P67; añadidas P88–P94 |
 | 0.3.1 | 2026-11-26 | Añadida la sección 16.3 de supuestos de diseño de la IA (S1–S7) |
 | 0.4 | 2026-11-26 | Eliminada la fase Investigate; la tienda pasa a ser la fase **Invest**. Arte como parte del trabajo (10). Añadidas P95, P96 |
+| 0.5 | 2026-11-26 | Generación de salas cambiada a 100% procedural (7.1, 7.3); añadidos supuestos S8–S10 |

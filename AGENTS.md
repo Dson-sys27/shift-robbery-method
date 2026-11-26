@@ -112,6 +112,8 @@ Because six people push to the same branch, follow these rules strictly:
 8. Commit message format: `<type>: <short description>` in English, e.g. `feat: guard vision cone`,
    `fix: player stuck on door caps`, `docs: update GDD assumptions`, `refactor: …`, `art: …`.
 
+Nota: David trabaja temporalmente en la rama local `grid-prototype` (autorizado el 2026-11-26) hasta integrar el prototipo en `main`.
+
 ## 7. Before you finish a task
 
 - The project opens and runs without new errors.
@@ -130,7 +132,7 @@ Update this table when you start and finish a task, so other agents avoid the sa
 | WS | Task | Owner | Files / scenes being touched | Status |
 |---|---|---|---|---|
 | 1 | Run flow base (`RunManager`, placeholder phases) | Daniel | `Scripts/core/`, `Scripts/phases/`, `Scenes/phases/` | Done |
-| — | Casino prototype (map generator, props, stalker NPC) | David | `Scripts/singleton/`, `Scripts/interactive/`, `Scenes/main.tscn`, `Scenes/npcs/` | In progress |
+| — | Casino prototype (procedural grid, cell movement, alert NPCs) | David | `Scripts/singleton/`, `Scripts/interactive/`, `Scripts/player.gd`, `Scenes/main.tscn`, `Scenes/npcs/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | In progress (branch `grid-prototype`) |
 
 ## 9. Art and assets
 

@@ -110,4 +110,6 @@ Cuando tu trabajo necesite un cambio en otro bloque, añade una fila aquí en ve
 
 | De | Para | Petición | Estado |
 |---|---|---|---|
-| | | | |
+| David | Bloque 2 | El prototipo usa `Scripts/singleton/casino_grid.gd` como rejilla y movimiento de una celda por pulsación; hace falta el `TurnManager` real y el contrato `LevelGrid` | Enviado |
+| David | Bloque 3 | Prototipo de NPC con alertas de objetos, A*/Dijkstra y visión en `Scenes/npcs/stalker.gd`; integrar con los guardias reales y cerrar P77/P78 | Enviado |
+| David | Bloque 4 | Generación 100% procedural en `Scripts/singleton/casino_grid.gd`; revisar curación de salas y presupuesto de seguridad (P87) | Enviado |
