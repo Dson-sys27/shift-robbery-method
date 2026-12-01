@@ -67,4 +67,3 @@ func _wall_pattern(cell: Vector2i, grid: CasinoGrid) -> int:
 		return TILE_PATTERNS["right_wall"]
 	# Internal room walls use the horizontal wall pattern for this prototype.
 	return TILE_PATTERNS["bottom_wall"]
-
