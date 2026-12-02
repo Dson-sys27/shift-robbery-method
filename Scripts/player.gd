@@ -8,6 +8,7 @@ extends CharacterBody2D
 var current_cell := Vector2i.ZERO
 var facing := "down"
 var is_moving := false
+var step_tween: Tween = null
 
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
 
@@ -29,11 +30,14 @@ func _process(_delta: float) -> void:
 	_step(direction)
 
 
-## Places the player instantly on [param cell].
+## Places the player instantly on [param cell], cancelling any in-progress tween.
 func set_cell(cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
+	if step_tween != null and step_tween.is_valid():
+		step_tween.kill()
+	is_moving = false
 	current_cell = cell
 	global_position = grid.cell_to_world(cell)
 	grid.player_cell = cell
@@ -55,17 +59,23 @@ func _read_direction() -> Vector2i:
 func _step(direction: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	var target := current_cell + direction
-	if not grid.is_walkable(target) or grid.has_prop(target):
+	if not grid.can_occupy(target):
 		sprite.play("idle_" + facing)
 		return
 	facing = _direction_name(direction)
 	sprite.play("walk_" + facing)
 	is_moving = true
-	var tween := create_tween()
-	tween.tween_property(self, "global_position", grid.cell_to_world(target), step_duration)
-	await tween.finished
+	step_tween = create_tween()
+	step_tween.tween_property(self, "global_position", grid.cell_to_world(target), step_duration)
+	step_tween.tween_callback(_finish_step.bind(target))
+
+
+func _finish_step(target: Vector2i) -> void:
+	var grid: CasinoGrid = GameManager.grid
+	step_tween = null
 	current_cell = target
-	grid.player_cell = target
+	if grid != null:
+		grid.player_cell = target
 	sprite.play("idle_" + facing)
 	is_moving = false
 

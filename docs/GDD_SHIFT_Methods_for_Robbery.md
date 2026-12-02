@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| **Versión** | 0.4 |
-| **Fecha** | 2026-11-26 |
+| **Versión** | 0.6 |
+| **Fecha** | 2026-12-02 |
 | **Equipo** | ✅ Hugo, Daniel, Sam, Samuel, Álvaro y David (6 personas) |
 | **Roles** | ❓ P94 |
 | **Estado** | Borrador |
@@ -232,6 +232,9 @@ Cada robo es un nivel formado por **salas cuadradas generadas proceduralmente y 
 ### 7.3 Generación de niveles
 - ✅ Salas cuadradas generadas proceduralmente + unión aleatoria con semilla. ❓ P87 (nº de salas, tamaño, conectores, entrada/salida, presupuesto de seguridad).
 - ✅ El **tamaño del mapa crece** con los días (5.7).
+- ⚠️ Implementación del prototipo (S12): 40×40 en el día 1 y +3 celdas por día hasta 64; 7 salas en el día 1 y +1 por día hasta 15. Se reservan 4 filas arriba (muro trasero de 4 tiles), 2 a los lados y 2 abajo.
+- ⚠️ Implementación del prototipo (S13): las tragaperras se generan en filas de 2–4, pegadas al muro norte de 1–2 salas, y bloquean las 3 filas que ocupa su sprite. Se descarta la fila si deja el mapa sin conexión.
+- ⚠️ Implementación del prototipo: los muros frontales (3 tiles de alto) se dibujan en una segunda capa por encima del jugador para ocultarlo; las puertas usan el hueco central de 1×2. Los patrones se anclan con su tamaño real, así que ajustar el arte no cambia el código.
 
 ---
 
@@ -301,6 +304,7 @@ Menú → Nueva partida / Continuar (✅ guardado en mitad de una run)
 - La partida **se puede guardar en mitad de una run**.
 - ❓ P93: ¿también en mitad del Heist o solo entre fases/días? ¿Se puede recargar tras perder (permite repetir un fallo) o el guardado se consume al cargarlo?
 - 💡 Guardar el estado de la run + la semilla del nivel facilita guardar incluso a mitad de turno.
+- ⚠️ Prototipo (S11): además del guardado de partida pendiente, el menú provisional guarda el **mayor dinero alcanzado** en `user://high_score.cfg` y lo muestra en MENU. Es solo el récord, no una partida guardada.
 
 ### 12.5 Rendimiento, telemetría
 ❓ P68, P70
@@ -370,6 +374,10 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | S8 | El casino se genera 100% proceduralmente con salas cuadradas conectadas por corredores, en lugar de salas hechas a mano | 7.1, 7.3, P87 | `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd` | IA de David · 2026-11-26 |
 | S9 | Ser visto por un NPC registra un error en `RunLog` con peso según la distancia, en vez de terminar la run en el acto | P77, P78, P95 | `Scenes/npcs/stalker.gd`, `Scripts/core/run_log.gd` | IA de David · 2026-11-26 |
 | S10 | Peso por distancia: 1 celda = 1.0; 2–3 celdas = 0.4; más de 3 = solo aviso sin error (0.0). La distancia queda en el id del error | P77 | `Scenes/npcs/stalker.gd` | IA de David · 2026-11-26 |
+| S11 | El récord persistente es el mayor dinero alcanzado en una run (y el día en que se alcanzó); se guarda en `user://high_score.cfg` y se muestra solo en el menú provisional | 5.5, 12.4, P85, P93 | `Scripts/singleton/high_score.gd`, `Scripts/phases/phase_placeholder.gd` | IA de David · 2026-12-02 |
+| S12 | El mapa empieza en 40×40 y crece +3 celdas y +1 sala por día (tope 64 y 15 salas); la semilla del día mezcla `run_seed` con el número de día | 5.7, 7.3, P87 | `Scripts/singleton/game_manager.gd`, `Scripts/singleton/casino_grid.gd` | IA de David · 2026-12-02 |
+| S13 | Las tragaperras se colocan en filas de 2–4 contra el muro norte de 1–2 salas deterministas (fuera de entrada/salida y si no rompen la conectividad), bloqueando las 3 filas que ocupa su sprite | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd` | IA de David · 2026-12-02 |
+| S14 | En el prototipo el NPC avanza una casilla cada segundo (salto animado de 0.12 s) y rodea los props, igual que el jugador | 5.8, 7.3 | `Scenes/npcs/stalker.gd` | IA de David · 2026-12-02 |
 
 ### 16.4 Historial de cambios
 | Versión | Fecha | Cambios |
@@ -380,3 +388,4 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | 0.3.1 | 2026-11-26 | Añadida la sección 16.3 de supuestos de diseño de la IA (S1–S7) |
 | 0.4 | 2026-11-26 | Eliminada la fase Investigate; la tienda pasa a ser la fase **Invest**. Arte como parte del trabajo (10). Añadidas P95, P96 |
 | 0.5 | 2026-11-26 | Generación de salas cambiada a 100% procedural (7.1, 7.3); añadidos supuestos S8–S10 |
+| 0.6 | 2026-12-02 | Notas de implementación del prototipo en 7.3 y 12.4; añadidos supuestos S11–S14 (récord persistente, crecimiento por día, filas de tragaperras, NPC a una casilla por segundo) |

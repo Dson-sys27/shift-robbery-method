@@ -6,6 +6,11 @@ extends RefCounted
 const CELL_SIZE := 16
 const INF := 1 << 28
 
+# Space reserved for the tall back-wall pattern and the side/front borders.
+const TOP_MARGIN := 4
+const SIDE_MARGIN := 2
+const BOTTOM_MARGIN := 2
+
 enum Cell { FLOOR, WALL }
 enum PathAlgorithm { ASTAR, DIJKSTRA }
 
@@ -22,7 +27,8 @@ var _room_centers: Array[Vector2i] = []
 
 
 ## Builds a new grid from [param seed] with square [param size].
-func generate(seed_value: int, size: int) -> void:
+## [param room_budget] overrides the automatic room count; 0 keeps the old rule.
+func generate(seed_value: int, size: int, room_budget: int = 0) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	width = maxi(size, 12)
@@ -34,27 +40,48 @@ func generate(seed_value: int, size: int) -> void:
 	player_cell = Vector2i(-1, -1)
 	_room_rects.clear()
 	_room_centers.clear()
-	_place_rooms(rng)
+	_place_rooms(rng, room_budget)
 	_connect_rooms(rng)
 	if not _room_centers.is_empty():
 		entrance = _room_centers[0]
 		exit = _room_centers[_room_centers.size() - 1]
 
 
-func _place_rooms(rng: RandomNumberGenerator) -> void:
-	var target := clampi(width / 7, 3, 6)
+func _place_rooms(rng: RandomNumberGenerator, room_budget: int) -> void:
+	var target := room_budget if room_budget > 0 else clampi(width / 7, 3, 6)
+	var max_side := mini(width - SIDE_MARGIN * 2, height - TOP_MARGIN - BOTTOM_MARGIN)
 	var attempts := 0
-	while _room_centers.size() < target and attempts < 200:
+	while _room_centers.size() < target and attempts < 400:
 		attempts += 1
-		var side := rng.randi_range(5, 9)
-		var x := rng.randi_range(2, width - side - 2)
-		var y := rng.randi_range(2, height - side - 2)
+		var side := mini(rng.randi_range(5, 9), max_side)
+		if side < 3:
+			continue
+		var x := rng.randi_range(SIDE_MARGIN, width - SIDE_MARGIN - side)
+		var y := rng.randi_range(TOP_MARGIN, height - BOTTOM_MARGIN - side)
 		var rect := Rect2i(x, y, side, side)
 		if _overlaps_existing(rect):
 			continue
 		_carve_rect(rect)
 		_room_rects.append(rect)
 		_room_centers.append(Vector2i(x + side / 2, y + side / 2))
+
+
+## Rooms generated on this grid, used to place props against their back wall.
+func get_rooms() -> Array[Rect2i]:
+	return _room_rects.duplicate()
+
+
+## Centers of the generated rooms, used to check reachability after props.
+func get_room_centers() -> Array[Vector2i]:
+	return _room_centers.duplicate()
+
+
+## True when [param cell] belongs to the interior of a generated room.
+func is_in_room(cell: Vector2i) -> bool:
+	for rect in _room_rects:
+		if rect.has_point(cell):
+			return true
+	return false
 
 
 func _overlaps_existing(rect: Rect2i) -> bool:
@@ -119,6 +146,11 @@ func is_walkable(cell: Vector2i) -> bool:
 	return is_in_bounds(cell) and get_cell(cell) == Cell.FLOOR
 
 
+## A cell the actor can stand on: floor without a prop on it.
+func can_occupy(cell: Vector2i) -> bool:
+	return is_walkable(cell) and not has_prop(cell)
+
+
 func blocks_vision(cell: Vector2i) -> bool:
 	return not is_walkable(cell)
 
@@ -159,6 +191,36 @@ func get_walkable_cells() -> Array[Vector2i]:
 	return result
 
 
+## Walkable cells that are free of props, used for actor placement.
+func get_free_cells() -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for cell in get_all_cells():
+		if can_occupy(cell):
+			result.append(cell)
+	return result
+
+
+## True when [param to] can be reached from [param from] through free cells.
+func is_cell_connected(from: Vector2i, to: Vector2i) -> bool:
+	if not can_occupy(from) or not can_occupy(to):
+		return false
+	if from == to:
+		return true
+	var visited: Dictionary = {from: true}
+	var queue: Array[Vector2i] = [from]
+	var head := 0
+	while head < queue.size():
+		var current: Vector2i = queue[head]
+		head += 1
+		for neighbor in _neighbors(current):
+			if neighbor == to:
+				return true
+			if not visited.has(neighbor):
+				visited[neighbor] = true
+				queue.append(neighbor)
+	return false
+
+
 ## True when no wall blocks the straight line between two cells.
 func has_line_of_sight(from: Vector2i, to: Vector2i) -> bool:
 	var x0 := from.x
@@ -188,7 +250,7 @@ func has_line_of_sight(from: Vector2i, to: Vector2i) -> bool:
 
 ## Finds a 4-direction path using A* or Dijkstra, selected by [param algorithm].
 func find_path(start: Vector2i, goal: Vector2i, algorithm: PathAlgorithm = PathAlgorithm.ASTAR) -> Array[Vector2i]:
-	if not is_walkable(start) or not is_walkable(goal) or start == goal:
+	if not can_occupy(start) or not can_occupy(goal) or start == goal:
 		return []
 	if algorithm == PathAlgorithm.DIJKSTRA:
 		return _find_path_dijkstra(start, goal)
@@ -200,7 +262,7 @@ func _neighbors(cell: Vector2i) -> Array[Vector2i]:
 	var offsets: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
 	for offset in offsets:
 		var next_cell: Vector2i = cell + offset
-		if is_walkable(next_cell):
+		if can_occupy(next_cell):
 			result.append(next_cell)
 	return result
 

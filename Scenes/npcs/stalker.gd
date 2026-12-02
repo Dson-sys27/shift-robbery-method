@@ -1,11 +1,13 @@
 extends CharacterBody2D
 ## Prototype NPC: patrols near its spawn, investigates prop alerts and chases
 ## the player when it can see them. A* and Dijkstra are both available.
+## Movement is grid based: one cell per [member step_interval] seconds.
 
 enum AIState { PATROL, INVESTIGATE, CHASE, RECHECK }
 enum PathMode { ASTAR, DIJKSTRA }
 
-@export var move_speed := 70.0
+@export var step_interval := 1.0
+@export var step_duration := 0.12
 @export var vision_radius_cells := 5
 @export var patrol_radius_cells := 4
 @export var reaction_delay := 0.25
@@ -22,8 +24,12 @@ var current_path: Array[Vector2i] = []
 var state: AIState = AIState.PATROL
 var state_timer := 0.0
 var patrol_timer := 0.0
+var step_timer := 0.0
+var is_stepping := false
 var sighting_registered := false
 var facing := "down"
+var step_tween: Tween = null
+var _connected_props: Dictionary = {}
 
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
 
@@ -33,7 +39,8 @@ func _ready() -> void:
 	if is_in_group("player"):
 		remove_from_group("player")
 	add_to_group("npc")
-	call_deferred("_connect_alerts")
+	call_deferred("refresh_alert_connections")
+	step_timer = step_interval
 	sprite.play("idle_" + facing)
 
 
@@ -42,6 +49,7 @@ func set_spawn_cell(cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
+	_cancel_step()
 	spawn_cell = cell
 	current_cell = cell
 	global_position = grid.cell_to_world(cell)
@@ -49,19 +57,25 @@ func set_spawn_cell(cell: Vector2i) -> void:
 	target_cell = Vector2i(-1, -1)
 	state = AIState.PATROL
 	patrol_timer = 0.0
+	step_timer = step_interval
+	velocity = Vector2.ZERO
 
 
-func _connect_alerts() -> void:
+## Keeps alert signals connected after props are regenerated for a new day.
+func refresh_alert_connections() -> void:
 	for prop in get_tree().get_nodes_in_group("interactive"):
-		if prop.has_signal("alert_emitted"):
+		if prop.has_signal("alert_emitted") and not _connected_props.has(prop):
 			prop.alert_emitted.connect(_on_alert_emitted)
+			_connected_props[prop] = true
+	for prop in _connected_props.keys():
+		if not is_instance_valid(prop):
+			_connected_props.erase(prop)
 
 
 func _physics_process(delta: float) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
-	current_cell = grid.world_to_cell(global_position)
 
 	var seen := false
 	var distance := -1
@@ -93,7 +107,7 @@ func _physics_process(delta: float) -> void:
 		AIState.RECHECK:
 			_recheck(delta)
 
-	_follow_path()
+	_advance_step(delta)
 	_update_animation()
 
 
@@ -143,7 +157,7 @@ func _patrol(delta: float) -> void:
 			randi_range(-patrol_radius_cells, patrol_radius_cells)
 		)
 		var candidate := spawn_cell + offset
-		if grid.is_walkable(candidate) and candidate != current_cell:
+		if grid.can_occupy(candidate) and candidate != current_cell:
 			_repath_to(candidate)
 			return
 
@@ -155,8 +169,6 @@ func _investigate() -> void:
 
 
 func _recheck(delta: float) -> void:
-	velocity = Vector2.ZERO
-	move_and_slide()
 	state_timer -= delta
 	if state_timer > 0.0:
 		return
@@ -175,40 +187,66 @@ func _on_alert_emitted(cell: Vector2i) -> void:
 	state = AIState.INVESTIGATE
 
 
-func _follow_path() -> void:
-	var grid: CasinoGrid = GameManager.grid
-	if current_path.is_empty():
-		velocity = Vector2.ZERO
-		move_and_slide()
+## Spends one tick of [member step_interval] and starts the next cell step.
+func _advance_step(delta: float) -> void:
+	if is_stepping:
 		return
+	step_timer -= delta
+	if step_timer > 0.0 or current_path.is_empty():
+		return
+	var grid: CasinoGrid = GameManager.grid
 	var next_cell: Vector2i = current_path[0]
-	var target_pos := grid.cell_to_world(next_cell)
-	var to_target := target_pos - global_position
-	if to_target.length() < 3.0:
-		current_path.remove_at(0)
-		if current_path.is_empty():
-			velocity = Vector2.ZERO
-			move_and_slide()
-			return
-		next_cell = current_path[0]
-		target_pos = grid.cell_to_world(next_cell)
-		to_target = target_pos - global_position
-	velocity = to_target.normalized() * move_speed
-	move_and_slide()
+	if _manhattan(next_cell, current_cell) != 1 or not grid.can_occupy(next_cell):
+		current_path.clear()
+		return
+	current_path.remove_at(0)
+	_start_step(next_cell)
+
+
+func _start_step(next_cell: Vector2i) -> void:
+	var grid: CasinoGrid = GameManager.grid
+	var delta_cell := next_cell - current_cell
+	facing = _direction_name(delta_cell)
+	sprite.play("walk_" + facing)
+	is_stepping = true
+	step_timer = step_interval
+	step_tween = create_tween()
+	step_tween.tween_property(self, "global_position", grid.cell_to_world(next_cell), step_duration)
+	step_tween.tween_callback(_finish_step.bind(next_cell))
+
+
+func _finish_step(next_cell: Vector2i) -> void:
+	var grid: CasinoGrid = GameManager.grid
+	current_cell = next_cell
+	if grid != null:
+		global_position = grid.cell_to_world(next_cell)
+	is_stepping = false
+	step_tween = null
+	sprite.play("idle_" + facing)
+
+
+func _cancel_step() -> void:
+	if step_tween != null and step_tween.is_valid():
+		step_tween.kill()
+	step_tween = null
+	is_stepping = false
+	velocity = Vector2.ZERO
 
 
 func _update_animation() -> void:
-	if velocity == Vector2.ZERO:
-		sprite.play("idle_" + facing)
+	if is_stepping:
 		return
-	facing = _direction_name(velocity)
-	sprite.play("walk_" + facing)
+	sprite.play("idle_" + facing)
 
 
-func _direction_name(v: Vector2) -> String:
-	if absf(v.x) > absf(v.y):
-		return "right" if v.x > 0.0 else "left"
-	return "down" if v.y > 0.0 else "up"
+func _direction_name(direction: Vector2i) -> String:
+	if direction == Vector2i.RIGHT:
+		return "right"
+	if direction == Vector2i.LEFT:
+		return "left"
+	if direction == Vector2i.UP:
+		return "up"
+	return "down"
 
 
 func _manhattan(a: Vector2i, b: Vector2i) -> int:

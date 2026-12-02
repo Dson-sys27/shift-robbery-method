@@ -5,6 +5,7 @@ extends InteractivePref
 @onready var racha : int = 0
 
 func _ready() -> void:
+	super()
 	sprite.play("off")
 func _input(event: InputEvent) -> void:
 	if(Input.is_action_just_pressed("shift_interact")):

@@ -1,6 +1,6 @@
 extends Control
 ## Temporary screen for any phase without a real scene yet.
-## Shows the run state and the buttons that move the flow forward.
+## Shows the run state, the persistent best run and the buttons of the flow.
 
 @onready var _title: Label = $Center/Box/Title
 @onready var _info: Label = $Center/Box/Info
@@ -9,6 +9,10 @@ extends Control
 
 func _ready() -> void:
 	var phase := RunManager.phase
+	# Money only grows while stealing, so this keeps the peak of the run.
+	RunManager.money_changed.connect(_on_money_changed)
+	if phase == RunManager.Phase.RUN_END or phase == RunManager.Phase.GAME_OVER:
+		HighScore.submit(RunManager.money, RunManager.day)
 	_title.text = str(RunManager.Phase.keys()[phase]).capitalize()
 	_info.text = _describe_run()
 	match phase:
@@ -27,11 +31,18 @@ func _ready() -> void:
 
 func _describe_run() -> String:
 	if RunManager.phase == RunManager.Phase.MENU:
-		return "SHIFT: Methods for Robbery"
+		if HighScore.get_best_money() <= 0:
+			return "SHIFT: Methods for Robbery"
+		return "SHIFT: Methods for Robbery\nBest run: %d money · day %d" % [
+			HighScore.get_best_money(), HighScore.get_best_day()]
 	var log := RunManager.run_log
 	return "Day %d / %d   ·   Money: %d\nLoot this heist: %d   ·   Errors: %d" % [
 		RunManager.day, RunManager.total_days, RunManager.money,
 		log.stolen_value, log.errors.size()]
+
+
+func _on_money_changed(money: int) -> void:
+	HighScore.submit(money, RunManager.day)
 
 
 func _escape_with_test_loot() -> void:

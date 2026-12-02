@@ -9,6 +9,18 @@ tile_data = PackedInt32Array(0, 131072, 4)
 [sub_resource type="TileMapPattern" id="TileMapPattern_63t0h"]
 tile_data = PackedInt32Array(0, 983040, 18, 65536, 983040, 19, 131072, 983040, 20, 196608, 983040, 21)
 
+[sub_resource type="TileMapPattern" id="TileMapPattern_5lvwk"]
+tile_data = PackedInt32Array(0, 917504, 16)
+
+[sub_resource type="TileMapPattern" id="TileMapPattern_qy4v3"]
+tile_data = PackedInt32Array(0, 1048576, 16)
+
+[sub_resource type="TileMapPattern" id="TileMapPattern_5ooo7"]
+tile_data = PackedInt32Array(0, 983040, 16)
+
+[sub_resource type="TileMapPattern" id="TileMapPattern_mtwl8"]
+tile_data = PackedInt32Array(0, 983040, 19, 65536, 983040, 20, 131072, 983040, 21)
+
 [sub_resource type="TileMapPattern" id="TileMapPattern_bqb6p"]
 tile_data = PackedInt32Array(0, 917504, 18, 65536, 983040, 19, 131072, 983040, 20, 196608, 983040, 21)
 
@@ -26,6 +38,12 @@ tile_data = PackedInt32Array(0, 851968, 13)
 
 [sub_resource type="TileMapPattern" id="TileMapPattern_d3h0f"]
 tile_data = PackedInt32Array(0, 720896, 13)
+
+[sub_resource type="TileMapPattern" id="TileMapPattern_tkkqh"]
+tile_data = PackedInt32Array(0, 262144, 17)
+
+[sub_resource type="TileMapPattern" id="TileMapPattern_lwwsn"]
+tile_data = PackedInt32Array(0, 720896, 19, 65536, 720896, 20, 131072, 720896, 21, 1, 786432, 19, 2, 851968, 19, 65538, 851968, 20, 131074, 851968, 21)
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_63t0h"]
 texture = ExtResource("1_ym0xf")
@@ -2504,6 +2522,12 @@ pattern_4 = SubResource("TileMapPattern_t0gd4")
 pattern_5 = SubResource("TileMapPattern_ayebu")
 pattern_6 = SubResource("TileMapPattern_1hqtf")
 pattern_7 = SubResource("TileMapPattern_d3h0f")
+pattern_8 = SubResource("TileMapPattern_tkkqh")
+pattern_9 = SubResource("TileMapPattern_lwwsn")
+pattern_10 = SubResource("TileMapPattern_5lvwk")
+pattern_11 = SubResource("TileMapPattern_qy4v3")
+pattern_12 = SubResource("TileMapPattern_5ooo7")
+pattern_13 = SubResource("TileMapPattern_mtwl8")
 
 [node name="Casino" type="TileMapLayer" unique_id=2045220034]
 tile_set = SubResource("TileSet_6pmnr")
