@@ -135,6 +135,7 @@ Update this table when you start and finish a task, so other agents avoid the sa
 | 1 | Run flow base (`RunManager`, placeholder phases) | Daniel | `Scripts/core/`, `Scripts/phases/`, `Scenes/phases/` | Done |
 | — | Casino prototype (procedural grid, cell movement, alert NPCs) | David | `Scripts/singleton/`, `Scripts/interactive/`, `Scripts/player.gd`, `Scenes/main.tscn`, `Scenes/npcs/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | In progress (branch `terrain-day-save`) |
 | — | Terrain patterns, day growth, slot-machine rows, 1-cell/s NPC, high score | David | `Scripts/singleton/game_manager.gd`, `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd`, `Scenes/npcs/stalker.gd`, `Scripts/phases/phase_placeholder.gd`, `Scenes/scenario/casino.tscn` | In progress (branch `terrain-day-save`) |
+| — | Room borders on base layer, south-only doors, 1×2 slot-machine footprint, blank horizon | David | `Scripts/singleton/terrain_generator.gd`, `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/game_manager.gd`, `Scenes/prefabs/animated/slot_machine.tscn`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | Implemented, awaiting F6 visual check |
 
 ## 9. Art and assets
 

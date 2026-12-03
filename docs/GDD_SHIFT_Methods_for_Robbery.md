@@ -232,9 +232,9 @@ Cada robo es un nivel formado por **salas cuadradas generadas proceduralmente y 
 ### 7.3 Generación de niveles
 - ✅ Salas cuadradas generadas proceduralmente + unión aleatoria con semilla. ❓ P87 (nº de salas, tamaño, conectores, entrada/salida, presupuesto de seguridad).
 - ✅ El **tamaño del mapa crece** con los días (5.7).
-- ⚠️ Implementación del prototipo (S12): 40×40 en el día 1 y +3 celdas por día hasta 64; 7 salas en el día 1 y +1 por día hasta 15. Se reservan 4 filas arriba (muro trasero de 4 tiles), 2 a los lados y 2 abajo.
-- ⚠️ Implementación del prototipo (S13): las tragaperras se generan en filas de 2–4, pegadas al muro norte de 1–2 salas, y bloquean las 3 filas que ocupa su sprite. Se descarta la fila si deja el mapa sin conexión.
-- ⚠️ Implementación del prototipo: los muros frontales (3 tiles de alto) se dibujan en una segunda capa por encima del jugador para ocultarlo; las puertas usan el hueco central de 1×2. Los patrones se anclan con su tamaño real, así que ajustar el arte no cambia el código.
+- ⚠️ Implementación del prototipo (S12): 40×40 en el día 1 y +3 celdas por día hasta 64; 7 salas en el día 1 y +1 por día hasta 15. Se reservan 4 filas arriba (muro trasero de 4 tiles), 3 a los lados y 2 abajo, con 2 celdas libres entre salas.
+- ⚠️ Implementación del prototipo (S13, S15): las tragaperras se generan en filas de 2–4, pegadas al muro norte de 1–2 salas, y bloquean solo la celda de suelo que ocupa la máquina. Se descarta la fila si deja el mapa sin conexión.
+- ⚠️ Implementación del prototipo (S16): todos los patrones de muro se dibujan en la capa base; las puertas van solo en el borde sur de las salas, con el hueco de 1×2 libre de muros y al menos dos celdas entre puertas. El horizonte es `blank` y se extiende 24 celdas más allá del mapa.
 
 ---
 
@@ -376,8 +376,10 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | S10 | Peso por distancia: 1 celda = 1.0; 2–3 celdas = 0.4; más de 3 = solo aviso sin error (0.0). La distancia queda en el id del error | P77 | `Scenes/npcs/stalker.gd` | IA de David · 2026-11-26 |
 | S11 | El récord persistente es el mayor dinero alcanzado en una run (y el día en que se alcanzó); se guarda en `user://high_score.cfg` y se muestra solo en el menú provisional | 5.5, 12.4, P85, P93 | `Scripts/singleton/high_score.gd`, `Scripts/phases/phase_placeholder.gd` | IA de David · 2026-12-02 |
 | S12 | El mapa empieza en 40×40 y crece +3 celdas y +1 sala por día (tope 64 y 15 salas); la semilla del día mezcla `run_seed` con el número de día | 5.7, 7.3, P87 | `Scripts/singleton/game_manager.gd`, `Scripts/singleton/casino_grid.gd` | IA de David · 2026-12-02 |
-| S13 | Las tragaperras se colocan en filas de 2–4 contra el muro norte de 1–2 salas deterministas (fuera de entrada/salida y si no rompen la conectividad), bloqueando las 3 filas que ocupa su sprite | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd` | IA de David · 2026-12-02 |
+| S13 | Las tragaperras se colocan en filas de 2-4 contra el muro norte de 1-2 salas deterministas (fuera de entrada/salida y si no rompen la conectividad); la regla inicial de bloquear 3 filas queda sustituida por S15 | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd` | IA de David · 2026-12-02 |
 | S14 | En el prototipo el NPC avanza una casilla cada segundo (salto animado de 0.12 s) y rodea los props, igual que el jugador | 5.8, 7.3 | `Scenes/npcs/stalker.gd` | IA de David · 2026-12-02 |
+| S15 | La tragaperras ocupa 1×2 (fila de muro + primera fila de suelo); su sprite se dibuja hacia arriba y solo bloquea la celda de suelo central | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd`, `Scenes/prefabs/animated/slot_machine.tscn` | IA de David · 2026-12-03 |
+| S16 | Los patrones de muro pertenecen a la capa base, las puertas solo van en el borde sur de las salas y el horizonte es `blank` aunque se sobrepase el tamaño del mapa | 7.2, 7.3, P91 | `Scripts/singleton/terrain_generator.gd` | IA de David · 2026-12-03 |
 
 ### 16.4 Historial de cambios
 | Versión | Fecha | Cambios |
@@ -389,3 +391,4 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | 0.4 | 2026-11-26 | Eliminada la fase Investigate; la tienda pasa a ser la fase **Invest**. Arte como parte del trabajo (10). Añadidas P95, P96 |
 | 0.5 | 2026-11-26 | Generación de salas cambiada a 100% procedural (7.1, 7.3); añadidos supuestos S8–S10 |
 | 0.6 | 2026-12-02 | Notas de implementación del prototipo en 7.3 y 12.4; añadidos supuestos S11–S14 (récord persistente, crecimiento por día, filas de tragaperras, NPC a una casilla por segundo) |
+| 0.7 | 2026-12-03 | Rediseño de muros de sala y puertas sur (S16), tragaperras de 1×2 (S15) y margen `blank` del horizonte |

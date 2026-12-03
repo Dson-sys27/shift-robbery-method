@@ -11,7 +11,6 @@ const MAX_ROOMS: int = 15
 const SEED_STEP: int = 7919
 const MACHINES_PER_ROW_MIN: int = 2
 const MACHINES_PER_ROW_MAX: int = 4
-const MACHINE_FOOTPRINT_HEIGHT: int = 3
 const MIN_ROOM_SIDE_FOR_MACHINES: int = 5
 const PREFERRED_ROOM_SIDE_FOR_MACHINES: int = 7
 enum GAME_STATE{
@@ -138,9 +137,12 @@ func _spawn_slot_machines(day_seed: int) -> void:
 			continue
 		var count := mini(
 			rng.randi_range(MACHINES_PER_ROW_MIN, MACHINES_PER_ROW_MAX), room.size.x - 2)
+		if count < MACHINES_PER_ROW_MIN:
+			continue
 		for start_x in _machine_row_starts(room, count):
 			var cells: Array[Vector2i] = []
 			for i in range(count):
+				# First floor row: the sprite's base touches the wall band above it.
 				cells.append(Vector2i(start_x + i, room.position.y))
 			if not _free_footprint(cells):
 				continue
@@ -204,19 +206,20 @@ func _spawn_machine_cells(cells: Array[Vector2i]) -> void:
 		spawned_props.append(machine)
 
 
+## The 1x2 footprint is the wall row plus the first floor row; only the floor
+## cell blocks movement, while the sprite is drawn upward against the wall.
 func _free_footprint(cells: Array[Vector2i]) -> bool:
 	for cell in cells:
-		for dy in range(MACHINE_FOOTPRINT_HEIGHT):
-			var covered := cell + Vector2i(0, dy)
-			if not grid.is_walkable(covered) or grid.has_prop(covered):
-				return false
+		if not grid.is_walkable(cell) or grid.has_prop(cell):
+			return false
+		if grid.is_walkable(cell + Vector2i.UP):
+			return false
 	return true
 
 
 func _reserve_footprint(cells: Array[Vector2i], present: bool) -> void:
 	for cell in cells:
-		for dy in range(MACHINE_FOOTPRINT_HEIGHT):
-			grid.set_prop(cell + Vector2i(0, dy), present)
+		grid.set_prop(cell, present)
 
 
 func _grid_stays_connected() -> bool:
@@ -238,6 +241,11 @@ func _place_actors(day_seed: int) -> void:
 	var used: Dictionary = {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x5f3759df
+	# Keep the interaction cell in front of every machine free for other props.
+	for node in get_tree().get_nodes_in_group("slot_machine_spawn"):
+		var machine := node as Node2D
+		if machine != null:
+			used[grid.world_to_cell(machine.global_position) + Vector2i.DOWN] = true
 	var player_node := get_tree().get_first_node_in_group("player") as Node2D
 	if player_node != null and player_node.has_method("set_cell"):
 		player_node.call("set_cell", grid.entrance)

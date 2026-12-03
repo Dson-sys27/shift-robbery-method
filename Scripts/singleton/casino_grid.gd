@@ -6,10 +6,13 @@ extends RefCounted
 const CELL_SIZE := 16
 const INF := 1 << 28
 
-# Space reserved for the tall back-wall pattern and the side/front borders.
-const TOP_MARGIN := 4
-const SIDE_MARGIN := 2
+# Space reserved for the four-row back wall, side walls and front border.
+const TOP_MARGIN := 5
+const SIDE_MARGIN := 3
 const BOTTOM_MARGIN := 2
+
+## Minimum free cells between room interiors; each room paints its wall outside.
+const ROOM_WALL_GAP := 2
 
 enum Cell { FLOOR, WALL }
 enum PathAlgorithm { ASTAR, DIJKSTRA }
@@ -53,7 +56,7 @@ func _place_rooms(rng: RandomNumberGenerator, room_budget: int) -> void:
 	var attempts := 0
 	while _room_centers.size() < target and attempts < 400:
 		attempts += 1
-		var side := mini(rng.randi_range(5, 9), max_side)
+		var side := mini(rng.randi_range(5, mini(9, width / 6 + 1)), max_side)
 		if side < 3:
 			continue
 		var x := rng.randi_range(SIDE_MARGIN, width - SIDE_MARGIN - side)
@@ -86,7 +89,7 @@ func is_in_room(cell: Vector2i) -> bool:
 
 func _overlaps_existing(rect: Rect2i) -> bool:
 	for other in _room_rects:
-		if rect.grow(1).intersects(other):
+		if rect.grow(ROOM_WALL_GAP).intersects(other):
 			return true
 	return false
 
