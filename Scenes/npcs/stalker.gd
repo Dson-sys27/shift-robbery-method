@@ -6,7 +6,7 @@ extends CharacterBody2D
 enum AIState { PATROL, INVESTIGATE, CHASE, RECHECK }
 enum PathMode { ASTAR, DIJKSTRA }
 
-@export var step_interval := 1.0
+@export var step_interval := 0.5
 @export var step_duration := 0.12
 @export var vision_radius_cells := 5
 @export var patrol_radius_cells := 4
@@ -188,11 +188,10 @@ func _on_alert_emitted(cell: Vector2i) -> void:
 
 
 ## Spends one tick of [member step_interval] and starts the next cell step.
+## The timer keeps running during the step tween so cells start every interval.
 func _advance_step(delta: float) -> void:
-	if is_stepping:
-		return
 	step_timer -= delta
-	if step_timer > 0.0 or current_path.is_empty():
+	if is_stepping or step_timer > 0.0 or current_path.is_empty():
 		return
 	var grid: CasinoGrid = GameManager.grid
 	var next_cell: Vector2i = current_path[0]

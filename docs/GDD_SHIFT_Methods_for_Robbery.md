@@ -377,7 +377,7 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | S11 | El récord persistente es el mayor dinero alcanzado en una run (y el día en que se alcanzó); se guarda en `user://high_score.cfg` y se muestra solo en el menú provisional | 5.5, 12.4, P85, P93 | `Scripts/singleton/high_score.gd`, `Scripts/phases/phase_placeholder.gd` | IA de David · 2026-12-02 |
 | S12 | El mapa empieza en 40×40 y crece +3 celdas y +1 sala por día (tope 64 y 15 salas); la semilla del día mezcla `run_seed` con el número de día | 5.7, 7.3, P87 | `Scripts/singleton/game_manager.gd`, `Scripts/singleton/casino_grid.gd` | IA de David · 2026-12-02 |
 | S13 | Las tragaperras se colocan en filas de 2-4 contra el muro norte de 1-2 salas deterministas (fuera de entrada/salida y si no rompen la conectividad); la regla inicial de bloquear 3 filas queda sustituida por S15 | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd` | IA de David · 2026-12-02 |
-| S14 | En el prototipo el NPC avanza una casilla cada segundo (salto animado de 0.12 s) y rodea los props, igual que el jugador | 5.8, 7.3 | `Scenes/npcs/stalker.gd` | IA de David · 2026-12-02 |
+| S14 | En el prototipo el NPC avanza una casilla cada 0,5 s (salto animado de 0.12 s) y rodea los props, igual que el jugador | 5.8, 7.3 | `Scenes/npcs/stalker.gd` | IA de David · 2026-12-04 |
 | S15 | La tragaperras ocupa 1×2 (fila de muro + primera fila de suelo); su sprite se dibuja hacia arriba y solo bloquea la celda de suelo central | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd`, `Scenes/prefabs/animated/slot_machine.tscn` | IA de David · 2026-12-03 |
 | S16 | Los patrones de muro pertenecen a la capa base, las puertas solo van en el borde sur de las salas y el horizonte es `blank` aunque se sobrepase el tamaño del mapa | 7.2, 7.3, P91 | `Scripts/singleton/terrain_generator.gd` | IA de David · 2026-12-03 |
 
@@ -392,3 +392,4 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | 0.5 | 2026-11-26 | Generación de salas cambiada a 100% procedural (7.1, 7.3); añadidos supuestos S8–S10 |
 | 0.6 | 2026-12-02 | Notas de implementación del prototipo en 7.3 y 12.4; añadidos supuestos S11–S14 (récord persistente, crecimiento por día, filas de tragaperras, NPC a una casilla por segundo) |
 | 0.7 | 2026-12-03 | Rediseño de muros de sala y puertas sur (S16), tragaperras de 1×2 (S15) y margen `blank` del horizonte |
+| 0.8 | 2026-12-04 | NPC del prototipo a una casilla cada 0,5 s (S14) |
