@@ -112,8 +112,9 @@ Because six people push to the same branch, follow these rules strictly:
 8. Commit message format: `<type>: <short description>` in English, e.g. `feat: guard vision cone`,
    `fix: player stuck on door caps`, `docs: update GDD assumptions`, `refactor: …`, `art: …`.
 
-Nota: David trabaja temporalmente en la rama local `terrain-day-save` (autorizado el 2026-12-02) hasta
-integrar el prototipo en `main`. La rama anterior `grid-prototype` se eliminó al estar ya integrada.
+Nota: David trabaja temporalmente en la rama local `terrain-day-dave` (2026-12-09) hasta integrar el
+prototipo en `main`; sustituye a `terrain-day-save`, que quedó sin usar. La rama anterior `grid-prototype`
+se eliminó al estar ya integrada.
 
 ## 7. Before you finish a task
 
@@ -133,10 +134,9 @@ Update this table when you start and finish a task, so other agents avoid the sa
 | WS | Task | Owner | Files / scenes being touched | Status |
 |---|---|---|---|---|
 | 1 | Run flow base (`RunManager`, placeholder phases) | Daniel | `Scripts/core/`, `Scripts/phases/`, `Scenes/phases/` | Done |
-| — | Casino prototype (procedural grid, cell movement, alert NPCs) | David | `Scripts/singleton/`, `Scripts/interactive/`, `Scripts/player.gd`, `Scenes/main.tscn`, `Scenes/npcs/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | In progress (branch `terrain-day-save`) |
-| — | Terrain patterns, day growth, slot-machine rows, 1-cell/s NPC, high score | David | `Scripts/singleton/game_manager.gd`, `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd`, `Scenes/npcs/stalker.gd`, `Scripts/phases/phase_placeholder.gd`, `Scenes/scenario/casino.tscn` | In progress (branch `terrain-day-save`) |
-| — | Room borders on base layer, south-only doors, 1×2 slot-machine footprint, blank horizon | David | `Scripts/singleton/terrain_generator.gd`, `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/game_manager.gd`, `Scenes/prefabs/animated/slot_machine.tscn`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | Implemented, awaiting F6 visual check |
-| — | Preset-style walls: flat 1-row room tops, 2-cell openings on any side, 2-cell corridors with walls | David | `Scripts/singleton/terrain_generator.gd`, `Scripts/singleton/casino_grid.gd`, `Scenes/scenario/casino.tscn`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | Implemented, awaiting F6 visual check |
+| — | Casino prototype (procedural grid, cell movement, alert NPCs) | David | `Scripts/singleton/`, `Scripts/interactive/`, `Scripts/player.gd`, `Scenes/main.tscn`, `Scenes/npcs/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | In progress (branch `terrain-day-dave`) |
+| — | Terrain patterns, day growth, slot-machine rows, 1-cell/s NPC, high score | David | `Scripts/singleton/game_manager.gd`, `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd`, `Scenes/npcs/stalker.gd`, `Scripts/phases/phase_placeholder.gd`, `Scenes/scenario/casino.tscn` | In progress (branch `terrain-day-dave`) |
+| — | Preset-style generation: slot grid, rooms 7–20, 1–4 doors, straight 2-cell corridors, 4-row back wall, map up to 112 | David | `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd`, `Scripts/singleton/game_manager.gd`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md`, `AGENTS.md` | Implemented, awaiting F6 visual check (branch `terrain-day-dave`) |
 
 ## 9. Art and assets
 

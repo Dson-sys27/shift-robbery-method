@@ -3,9 +3,9 @@ extends Node
 ## Run-level state lives in RunManager, not here (AGENTS.md section 5).
 
 # Constants
-const START_SIZE: int = 40
-const SIZE_STEP: int = 3
-const MAX_SIZE: int = 64
+const START_SIZE: int = 48
+const SIZE_STEP: int = 8
+const MAX_SIZE: int = 112
 const START_ROOMS: int = 7
 const MAX_ROOMS: int = 15
 const SEED_STEP: int = 7919
@@ -235,6 +235,14 @@ func _contains(rect: Rect2i, cell: Vector2i) -> bool:
 	return rect.has_point(cell)
 
 
+## Room centers are kept free so every room stays reachable after props.
+func _is_room_center(cell: Vector2i) -> bool:
+	for center in grid.get_room_centers():
+		if center == cell:
+			return true
+	return false
+
+
 func _place_actors(day_seed: int) -> void:
 	if grid == null:
 		return
@@ -289,7 +297,7 @@ func _pick_prop_cell(used: Dictionary, origin: Vector2i, min_distance: int, rng:
 	var candidates := grid.get_free_cells()
 	_shuffle(candidates, rng)
 	for cell in candidates:
-		if used.has(cell) or cell == grid.exit:
+		if used.has(cell) or cell == grid.exit or _is_room_center(cell):
 			continue
 		if absi(cell.x - origin.x) + absi(cell.y - origin.y) < min_distance:
 			continue
