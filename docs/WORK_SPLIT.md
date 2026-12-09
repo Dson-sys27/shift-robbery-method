@@ -115,5 +115,6 @@ Cuando tu trabajo necesite un cambio en otro bloque, añade una fila aquí en ve
 | David | Bloque 4 | Generación 100% procedural en `Scripts/singleton/casino_grid.gd`; revisar curación de salas y presupuesto de seguridad (P87) | Enviado |
 | David | Bloque 4 | Patrones nuevos del TileSet (muros frontales, puertas, esquinas), crecimiento del mapa por día y filas de tragaperras en `game_manager.gd`, `casino_grid.gd` y `terrain_generator.gd`; mover a la generación real cuando exista | Enviado |
 | David | Bloque 4 | Muros de sala en capa base, puertas solo en borde sur, tragaperras 1×2 y separación entre salas; requiere validación visual en Godot antes de subir | Enviado |
+| David | Bloque 4 | Sustituidas las puertas sur por aberturas de 2 celdas en cualquier lado, muros planos de 1 fila y pasillos de 2 celdas con muros (S16–S18); `map_preset.txt` es solo referencia de estilo | Enviado |
 | David | Bloque 1 | El récord (mayor dinero alcanzado) se calcula en el menú provisional con `RunManager.money_changed` y `HighScore`; el guardado real (12.4 / P93) debe asumir el récord y la partida guardada | Enviado |
 | David | Bloque 5 | El menú provisional muestra el récord desde `user://high_score.cfg`; llevarlo al menú real cuando exista | Enviado |

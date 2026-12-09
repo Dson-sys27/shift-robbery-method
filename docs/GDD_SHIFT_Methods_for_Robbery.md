@@ -232,9 +232,11 @@ Cada robo es un nivel formado por **salas cuadradas generadas proceduralmente y 
 ### 7.3 Generación de niveles
 - ✅ Salas cuadradas generadas proceduralmente + unión aleatoria con semilla. ❓ P87 (nº de salas, tamaño, conectores, entrada/salida, presupuesto de seguridad).
 - ✅ El **tamaño del mapa crece** con los días (5.7).
-- ⚠️ Implementación del prototipo (S12): 40×40 en el día 1 y +3 celdas por día hasta 64; 7 salas en el día 1 y +1 por día hasta 15. Se reservan 4 filas arriba (muro trasero de 4 tiles), 3 a los lados y 2 abajo, con 2 celdas libres entre salas.
+- ⚠️ Implementación del prototipo (S12): 40×40 en el día 1 y +3 celdas por día hasta 64; 7 salas en el día 1 y +1 por día hasta 15. Se reservan 2 filas arriba (1 de muro plano + 1 de holgura), 3 a los lados y 2 abajo, con 2 celdas libres entre salas.
 - ⚠️ Implementación del prototipo (S13, S15): las tragaperras se generan en filas de 2–4, pegadas al muro norte de 1–2 salas, y bloquean solo la celda de suelo que ocupa la máquina. Se descarta la fila si deja el mapa sin conexión.
-- ⚠️ Implementación del prototipo (S16): todos los patrones de muro se dibujan en la capa base; las puertas van solo en el borde sur de las salas, con el hueco de 1×2 libre de muros y al menos dos celdas entre puertas. El horizonte es `blank` y se extiende 24 celdas más allá del mapa.
+- ⚠️ Implementación del prototipo (S16): todos los patrones de muro se dibujan en la capa base; las aberturas son de 2 celdas en cualquier lado de la sala (sin el patrón 9 de puerta 3×3). El horizonte es `blank` y se extiende 24 celdas más allá del mapa.
+- ⚠️ Implementación del prototipo (S17): las salas usan un borde superior plano de 1 fila, con remates 16/18/17 y esquinas 7/6, en vez de la banda trasera de 4 filas.
+- ⚠️ Implementación del prototipo (S18): los pasillos se tallan de 2 celdas de ancho, se dibujan con la misma gramática de muros que las salas y no flotan sobre el vacío. `map_preset.txt` se usa solo como referencia de estilo; la generación sigue siendo procedural.
 
 ---
 
@@ -379,7 +381,9 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | S13 | Las tragaperras se colocan en filas de 2-4 contra el muro norte de 1-2 salas deterministas (fuera de entrada/salida y si no rompen la conectividad); la regla inicial de bloquear 3 filas queda sustituida por S15 | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd` | IA de David · 2026-12-02 |
 | S14 | En el prototipo el NPC avanza una casilla cada 0,5 s (salto animado de 0.12 s) y rodea los props, igual que el jugador | 5.8, 7.3 | `Scenes/npcs/stalker.gd` | IA de David · 2026-12-04 |
 | S15 | La tragaperras ocupa 1×2 (fila de muro + primera fila de suelo); su sprite se dibuja hacia arriba y solo bloquea la celda de suelo central | 7.1, 7.3, P87 | `Scripts/singleton/game_manager.gd`, `Scenes/prefabs/animated/slot_machine.tscn` | IA de David · 2026-12-03 |
-| S16 | Los patrones de muro pertenecen a la capa base, las puertas solo van en el borde sur de las salas y el horizonte es `blank` aunque se sobrepase el tamaño del mapa | 7.2, 7.3, P91 | `Scripts/singleton/terrain_generator.gd` | IA de David · 2026-12-03 |
+| S16 | Los patrones de muro pertenecen a la capa base, las aberturas son de 2 celdas en cualquier lado de la sala (se retira la puerta sur de 3×3, patrón 9) y el horizonte es `blank` aunque se sobrepase el tamaño del mapa | 7.2, 7.3, P91 | `Scripts/singleton/terrain_generator.gd` | IA de David · 2026-12-03, revisado 2026-12-09 |
+| S17 | Las salas usan un borde superior plano de 1 fila (7 + 18… + 6, con remates 16/17 junto a huecos) y ya no la banda trasera de 4 filas | 7.3, P87 | `Scripts/singleton/terrain_generator.gd`, `Scenes/scenario/casino.tscn` | IA de David · 2026-12-09 |
+| S18 | Los pasillos se tallan de 2 celdas de ancho y se dibujan con muros de 1 celda que usan la misma gramática que las salas; `map_preset.txt` es solo una referencia de estilo y la generación sigue siendo procedural | 7.1, 7.3, P87, P92 | `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd` | IA de David · 2026-12-09 |
 
 ### 16.4 Historial de cambios
 | Versión | Fecha | Cambios |
@@ -393,3 +397,4 @@ Decisiones que una IA ha tenido que **suponer** para poder avanzar en el código
 | 0.6 | 2026-12-02 | Notas de implementación del prototipo en 7.3 y 12.4; añadidos supuestos S11–S14 (récord persistente, crecimiento por día, filas de tragaperras, NPC a una casilla por segundo) |
 | 0.7 | 2026-12-03 | Rediseño de muros de sala y puertas sur (S16), tragaperras de 1×2 (S15) y margen `blank` del horizonte |
 | 0.8 | 2026-12-04 | NPC del prototipo a una casilla cada 0,5 s (S14) |
+| 0.9 | 2026-12-09 | Muros de sala planos de 1 fila (S17), aberturas de 2 celdas en cualquier lado (S16 revisado) y pasillos de 2 celdas con muros (S18) |

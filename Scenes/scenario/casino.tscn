@@ -27,6 +27,15 @@ tile_data = PackedInt32Array(0, 720896, 15)
 [sub_resource type="TileMapPattern" id="TileMapPattern_142vx"]
 tile_data = PackedInt32Array(0, 851968, 15)
 
+[sub_resource type="TileMapPattern" id="TileMapPattern_cck4d"]
+tile_data = PackedInt32Array(0, 917504, 18)
+
+[sub_resource type="TileMapPattern" id="TileMapPattern_dhxyc"]
+tile_data = PackedInt32Array(0, 1048576, 18)
+
+[sub_resource type="TileMapPattern" id="TileMapPattern_tkn3w"]
+tile_data = PackedInt32Array(0, 983040, 18)
+
 [sub_resource type="TileMapPattern" id="TileMapPattern_bqb6p"]
 tile_data = PackedInt32Array(0, 917504, 18, 65536, 983040, 19, 131072, 983040, 20, 196608, 983040, 21)
 
@@ -2536,6 +2545,9 @@ pattern_12 = SubResource("TileMapPattern_5ooo7")
 pattern_13 = SubResource("TileMapPattern_mtwl8")
 pattern_14 = SubResource("TileMapPattern_3yai2")
 pattern_15 = SubResource("TileMapPattern_142vx")
+pattern_16 = SubResource("TileMapPattern_cck4d")
+pattern_17 = SubResource("TileMapPattern_dhxyc")
+pattern_18 = SubResource("TileMapPattern_tkn3w")
 
 [node name="Casino" type="TileMapLayer" unique_id=2045220034]
 tile_set = SubResource("TileSet_6pmnr")

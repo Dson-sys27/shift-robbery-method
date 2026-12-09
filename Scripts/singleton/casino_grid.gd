@@ -6,13 +6,16 @@ extends RefCounted
 const CELL_SIZE := 16
 const INF := 1 << 28
 
-# Space reserved for the four-row back wall, side walls and front border.
-const TOP_MARGIN := 5
+# Space reserved for the flat back wall, side walls and front border.
+const TOP_MARGIN := 2
 const SIDE_MARGIN := 3
 const BOTTOM_MARGIN := 2
 
 ## Minimum free cells between room interiors; each room paints its wall outside.
 const ROOM_WALL_GAP := 2
+
+## Corridors are carved two cells wide, like the map preset.
+const CORRIDOR_WIDTH := 2
 
 enum Cell { FLOOR, WALL }
 enum PathAlgorithm { ASTAR, DIJKSTRA }
@@ -27,6 +30,7 @@ var exit := Vector2i.ZERO
 
 var _room_rects: Array[Rect2i] = []
 var _room_centers: Array[Vector2i] = []
+var _corridor_rects: Array[Rect2i] = []
 
 
 ## Builds a new grid from [param seed] with square [param size].
@@ -43,6 +47,7 @@ func generate(seed_value: int, size: int, room_budget: int = 0) -> void:
 	player_cell = Vector2i(-1, -1)
 	_room_rects.clear()
 	_room_centers.clear()
+	_corridor_rects.clear()
 	_place_rooms(rng, room_budget)
 	_connect_rooms(rng)
 	if not _room_centers.is_empty():
@@ -77,6 +82,11 @@ func get_rooms() -> Array[Rect2i]:
 ## Centers of the generated rooms, used to check reachability after props.
 func get_room_centers() -> Array[Vector2i]:
 	return _room_centers.duplicate()
+
+
+## Corridor segments carved between rooms, used to draw their walls.
+func get_corridor_rects() -> Array[Rect2i]:
+	return _corridor_rects.duplicate()
 
 
 ## True when [param cell] belongs to the interior of a generated room.
@@ -116,14 +126,18 @@ func _carve_horizontal(x0: int, x1: int, y: int) -> void:
 	var from_x := mini(x0, x1)
 	var to_x := maxi(x0, x1)
 	for x in range(from_x, to_x + 1):
-		_set_cell(Vector2i(x, y), Cell.FLOOR)
+		for dy in range(CORRIDOR_WIDTH):
+			_set_cell(Vector2i(x, y + dy), Cell.FLOOR)
+	_corridor_rects.append(Rect2i(from_x, y, to_x - from_x + 1, CORRIDOR_WIDTH))
 
 
 func _carve_vertical(y0: int, y1: int, x: int) -> void:
 	var from_y := mini(y0, y1)
 	var to_y := maxi(y0, y1)
 	for y in range(from_y, to_y + 1):
-		_set_cell(Vector2i(x, y), Cell.FLOOR)
+		for dx in range(CORRIDOR_WIDTH):
+			_set_cell(Vector2i(x + dx, y), Cell.FLOOR)
+	_corridor_rects.append(Rect2i(x, from_y, CORRIDOR_WIDTH, to_y - from_y + 1))
 
 
 func _index(cell: Vector2i) -> int:
