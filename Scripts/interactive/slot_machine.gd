@@ -8,7 +8,8 @@ func _ready() -> void:
 	super()
 	sprite.play("off")
 func _input(event: InputEvent) -> void:
-	if(Input.is_action_just_pressed("shift_interact")):
+	# Shift now ends the turn, so slot machines share the E interaction key.
+	if(Input.is_action_just_pressed("e_interact")):
 		if(player_in_range()):
 			var temp_p = randf()
 			if(temp_p < p):

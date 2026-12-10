@@ -7,7 +7,7 @@ func _ready() -> void:
 	super()
 	
 func _input(event: InputEvent) -> void:
-	if(Input.is_action_pressed("e_interact")):
+	if(Input.is_action_just_pressed("e_interact")):
 		if(player_in_range() and not used):
 			drink.visible = false
 			particle_system.emitting = true

@@ -1,15 +1,25 @@
 extends Node
-## Prototype autoload: builds the procedural casino grid and places actors.
-## Run-level state lives in RunManager, not here (AGENTS.md section 5).
+## Prototype autoload: builds the procedural casino grid, places actors and
+## owns the turn order (player, then every NPC). Run-level state lives in
+## RunManager, not here (AGENTS.md section 5).
 
 # Constants
-const START_ROOMS: int = 7
-const MAX_ROOMS: int = 15
+const START_ROOMS: int = 14
+const MAX_ROOMS: int = 30
+const ROOMS_PER_DAY: int = 2
 const SEED_STEP: int = 7919
 const MACHINES_PER_ROW_MIN: int = 2
 const MACHINES_PER_ROW_MAX: int = 4
 const MIN_ROOM_SIDE_FOR_MACHINES: int = 5
 const PREFERRED_ROOM_SIDE_FOR_MACHINES: int = 7
+const NPC_ROOMS_PER_NPC: int = 5
+const REFILL_ROOMS_PER_TABLE: int = 3
+const MOVES_PER_TURN: int = 3
+## Visible height kept from the old single-board camera (~36 tiles), now
+## followed smoothly instead of framing the whole map.
+const CAMERA_REFERENCE_SIDE: int = 36
+const CAMERA_FOLLOW_SPEED: float = 6.0
+const CAMERA_OFFSET := Vector2(0, -8)
 enum GAME_STATE{
 	starting,
 	searching,
@@ -17,8 +27,14 @@ enum GAME_STATE{
 	improvising,
 	end_match
 }
+enum TurnPhase {
+	PLAYER,
+	NPCS,
+	BUSY
+}
 const SLOT_MACHINE : PackedScene = preload("res://Scenes/prefabs/animated/slot_machine.tscn")
-const  REFILL_TABLE : PackedScene = preload("res://Scenes/prefabs/animated/refill_table.tscn")
+const REFILL_TABLE : PackedScene = preload("res://Scenes/prefabs/animated/refill_table.tscn")
+const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
 
 # Variables
 var map_size: int
@@ -28,10 +44,17 @@ var bounty: int
 var grid: CasinoGrid = null
 var debug_day: int = 0
 var spawned_props: Array[Node2D] = []
+var spawned_npcs: Array[Node2D] = []
+var turn_phase: TurnPhase = TurnPhase.BUSY
+var level_camera: Camera2D = null
+var _turn_token: int = 0
+
+## Emitted whenever the active turn changes (player, NPCs or rebuilding).
+signal turn_changed(phase: int)
 
 
 func _ready() -> void:
-	# Keep the fixed camera fitted if the window is resized.
+	# Keep the follow camera fitted if the window is resized.
 	get_viewport().size_changed.connect(_configure_camera)
 	check_if_loaded()
 	if game_state != GAME_STATE.searching:
@@ -39,20 +62,27 @@ func _ready() -> void:
 	initialize_for_day(get_current_day())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	# Autoloads can be ready before the main scene exists; retry until it does.
 	if grid == null:
 		check_if_loaded()
 		if game_state == GAME_STATE.searching:
 			initialize_for_day(get_current_day())
+		return
+	_follow_camera(delta)
 
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
+	var key_event := event as InputEventKey
 	# The prototype stays in `starting` after setup, so F1 works while it is loaded.
-	if (event as InputEventKey).keycode == KEY_F1 and grid != null:
+	if key_event.keycode == KEY_F1 and grid != null:
 		debug_next_day()
+		return
+	# Shift ends the player's turn early (Mayús used to fire the slot machines).
+	if key_event.is_action_pressed("shift_interact"):
+		end_player_turn()
 
 
 func check_if_loaded() -> void:
@@ -69,7 +99,7 @@ func get_current_day() -> int:
 
 
 func get_rooms_for_day(day: int) -> int:
-	return mini(START_ROOMS + day - 1, MAX_ROOMS)
+	return mini(START_ROOMS + (day - 1) * ROOMS_PER_DAY, MAX_ROOMS)
 
 
 ## Daily difficulty still grows with the number of rooms; the grid derives the
@@ -80,6 +110,8 @@ func get_new_exp_mult() -> float:
 
 ## Rebuilds the whole prototype for [param day]: grid, walls, props and actors.
 func initialize_for_day(day: int) -> void:
+	_turn_token += 1
+	turn_phase = TurnPhase.BUSY
 	_clear_spawned_props()
 	var run_seed := RunManager.run_seed
 	if run_seed == 0:
@@ -94,6 +126,8 @@ func initialize_for_day(day: int) -> void:
 	bounty = 0
 	TerrainGenerator.draw_terrain()
 	_spawn_slot_machines(day_seed)
+	_spawn_refill_tables(day_seed)
+	_spawn_npcs(day_seed)
 	# Deferred so the player and NPC nodes finish their own _ready first.
 	call_deferred("_place_actors", day_seed)
 
@@ -102,12 +136,53 @@ func initialize_for_day(day: int) -> void:
 func debug_next_day() -> void:
 	debug_day = get_current_day() + 1
 	initialize_for_day(debug_day)
-	print("Casino prototype: day %d, map %dx%d, rooms %d" % [
-		debug_day, grid.width, grid.height, grid.room_count()])
+	print("Casino prototype: day %d, map %dx%d, rooms %d, npcs %d" % [
+		debug_day, grid.width, grid.height, grid.room_count(), spawned_npcs.size()])
 
 
 func next_stage() -> void:
 	game_state = GAME_STATE.starting
+
+
+## True while the player may move or end the turn.
+func is_player_turn() -> bool:
+	return turn_phase == TurnPhase.PLAYER
+
+
+## Gives the player a fresh set of room steps.
+func start_player_turn() -> void:
+	if grid == null:
+		return
+	turn_phase = TurnPhase.PLAYER
+	var player_node := get_tree().get_first_node_in_group("player")
+	if player_node != null and player_node.has_method("begin_turn"):
+		player_node.call("begin_turn", MOVES_PER_TURN)
+	turn_changed.emit(turn_phase)
+
+
+## Ends the player turn (Shift or after the last room step) and runs the NPCs.
+func end_player_turn() -> void:
+	if turn_phase != TurnPhase.PLAYER:
+		return
+	turn_phase = TurnPhase.BUSY
+	turn_changed.emit(turn_phase)
+	_run_npc_turns()
+
+
+## Every NPC takes one turn with the same room-step budget as the player.
+func _run_npc_turns() -> void:
+	var token := _turn_token
+	for node in get_tree().get_nodes_in_group("npc"):
+		if token != _turn_token:
+			return
+		var npc := node as Node2D
+		if npc == null or not is_instance_valid(npc):
+			continue
+		if npc.has_method("take_turn"):
+			await npc.call("take_turn", MOVES_PER_TURN)
+	if token != _turn_token:
+		return
+	start_player_turn()
 
 
 func _clear_spawned_props() -> void:
@@ -115,6 +190,10 @@ func _clear_spawned_props() -> void:
 		if is_instance_valid(prop):
 			prop.queue_free()
 	spawned_props.clear()
+	for npc in spawned_npcs:
+		if is_instance_valid(npc):
+			npc.queue_free()
+	spawned_npcs.clear()
 
 
 func _spawn_slot_machines(day_seed: int) -> void:
@@ -146,6 +225,89 @@ func _spawn_slot_machines(day_seed: int) -> void:
 			_spawn_machine_cells(cells)
 			placed += 1
 			break
+
+
+## One refill table per a few rooms, random but always on a lower floor corner.
+func _spawn_refill_tables(day_seed: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed ^ 0x85EBCA6B
+	var target := maxi(2, roundi(float(grid.room_count()) / float(REFILL_ROOMS_PER_TABLE)))
+	var rooms := grid.get_rooms()
+	_shuffle(rooms, rng)
+	var placed := 0
+	for room in rooms:
+		if placed >= target:
+			break
+		if _contains(room, grid.entrance) or _contains(room, grid.exit):
+			continue
+		var corners: Array[Vector2i] = [
+			Vector2i(room.position.x, room.end.y - 1),
+			Vector2i(room.end.x - 1, room.end.y - 1)]
+		_shuffle(corners, rng)
+		for cell in corners:
+			if not grid.is_walkable(cell) or grid.has_prop(cell) or _is_room_center(cell):
+				continue
+			grid.set_prop(cell, true)
+			if not _grid_stays_connected():
+				grid.set_prop(cell, false)
+				continue
+			_spawn_refill_cell(cell)
+			placed += 1
+			break
+
+
+## Spawns roughly one NPC per [constant NPC_ROOMS_PER_NPC] rooms.
+func _spawn_npcs(day_seed: int) -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed ^ 0x1B873593
+	var count := maxi(1, roundi(float(grid.room_count()) / float(NPC_ROOMS_PER_NPC)))
+	var rooms := _pick_npc_rooms(rng, count)
+	for room_index in rooms:
+		var npc := STALKER_NPC.instantiate() as Node2D
+		if npc == null:
+			continue
+		scene.add_child(npc)
+		# Share the y-sorting level with the player and the props.
+		npc.z_index = 0
+		npc.add_to_group("npc")
+		if npc.has_method("set_spawn_room"):
+			npc.call("set_spawn_room", room_index)
+		spawned_npcs.append(npc)
+
+
+## Distinct rooms for the NPCs, never the player's starting room.
+func _pick_npc_rooms(rng: RandomNumberGenerator, count: int) -> Array[int]:
+	var result: Array[int] = []
+	var candidates: Array[int] = []
+	for i in range(grid.room_count()):
+		if i == grid.entrance_room:
+			continue
+		candidates.append(i)
+	_shuffle(candidates, rng)
+	for i in range(mini(count, candidates.size())):
+		result.append(candidates[i])
+	if result.is_empty() and grid.room_count() > 0:
+		result.append(grid.entrance_room)
+	return result
+
+
+func _spawn_refill_cell(cell: Vector2i) -> void:
+	var refill := REFILL_TABLE.instantiate() as Node2D
+	if refill == null:
+		return
+	var parent := get_tree().current_scene
+	if parent == null:
+		return
+	parent.add_child(refill)
+	refill.z_index = 0
+	refill.global_position = grid.cell_to_world(cell)
+	refill.add_to_group("refill_spawn")
+	if refill.has_method("refresh_grid_cell"):
+		refill.call("refresh_grid_cell")
+	spawned_props.append(refill)
 
 
 ## Rooms that can host a machine row: large ones first, then the rest.
@@ -246,25 +408,31 @@ func _place_actors(day_seed: int) -> void:
 	for node in get_tree().get_nodes_in_group("slot_machine_spawn"):
 		var machine := node as Node2D
 		if machine != null:
-			used[grid.world_to_cell(machine.global_position) + Vector2i.DOWN] = true
+			var cell := grid.world_to_cell(machine.global_position)
+			used[cell] = true
+			used[cell + Vector2i.DOWN] = true
+	# Refill tables are already placed on their lower corners.
+	for node in get_tree().get_nodes_in_group("refill_spawn"):
+		var refill := node as Node2D
+		if refill != null:
+			used[grid.world_to_cell(refill.global_position)] = true
 	var player_node := get_tree().get_first_node_in_group("player") as Node2D
 	if player_node != null and player_node.has_method("set_room"):
 		player_node.call("set_room", grid.entrance_room)
 	used[grid.entrance] = true
 	grid.player_cell = grid.entrance
-	for npc_node in get_tree().get_nodes_in_group("npc"):
-		var npc := npc_node as Node2D
-		if npc == null:
+	for npc_node in spawned_npcs:
+		if not is_instance_valid(npc_node):
 			continue
-		var npc_room := _pick_npc_room(rng)
-		if npc.has_method("set_spawn_room"):
-			npc.call("set_spawn_room", npc_room)
-		used[grid.get_room_center(npc_room)] = true
-		if npc.has_method("refresh_alert_connections"):
-			npc.call("refresh_alert_connections")
+		var npc_room: int = int(npc_node.get("spawn_room"))
+		if npc_room >= 0:
+			used[grid.get_room_center(npc_room)] = true
+		if npc_node.has_method("refresh_alert_connections"):
+			npc_node.call("refresh_alert_connections")
+	# Any other interactive prop keeps its random room-cell placement.
 	for prop_node in get_tree().get_nodes_in_group("interactive"):
 		var prop := prop_node as Node2D
-		if prop == null or prop.is_in_group("slot_machine_spawn"):
+		if prop == null or prop.is_in_group("slot_machine_spawn") or prop.is_in_group("refill_spawn"):
 			continue
 		var cell := _pick_prop_cell(used, grid.entrance, 2, rng)
 		if cell == Vector2i(-1, -1):
@@ -274,27 +442,10 @@ func _place_actors(day_seed: int) -> void:
 		if prop.has_method("refresh_grid_cell"):
 			prop.call("refresh_grid_cell")
 	_configure_camera()
+	start_player_turn()
 
 
-## Picks a room for the NPC that is never the player's starting room.
-func _pick_npc_room(rng: RandomNumberGenerator) -> int:
-	var candidates: Array[int] = []
-	for i in range(grid.room_count()):
-		if i == grid.entrance_room:
-			continue
-		if i == grid.exit_room and grid.room_count() > 2:
-			continue
-		candidates.append(i)
-	if candidates.is_empty():
-		for i in range(grid.room_count()):
-			if i != grid.entrance_room:
-				candidates.append(i)
-	if candidates.is_empty():
-		return grid.entrance_room
-	return candidates[rng.randi_range(0, candidates.size() - 1)]
-
-
-## Fixed camera that frames and centers the whole level after every rebuild.
+## Fixed zoom with a smooth follow: the doubled map no longer fits on screen.
 func _configure_camera() -> void:
 	var scene := get_tree().current_scene
 	if scene == null or grid == null:
@@ -307,16 +458,36 @@ func _configure_camera() -> void:
 	var camera := scene.get_node_or_null("LevelCamera") as Camera2D
 	if camera == null:
 		return
+	level_camera = camera
 	camera.enabled = true
 	camera.position_smoothing_enabled = false
-	var world_size := Vector2(
-		grid.width * CasinoGrid.CELL_SIZE,
-		grid.height * CasinoGrid.CELL_SIZE)
-	camera.position = world_size * 0.5
+	camera.position = _camera_target()
 	var view := get_viewport().get_visible_rect().size
-	var scale := minf(view.x * 0.95 / world_size.x, view.y * 0.95 / world_size.y)
+	var reference := float(CAMERA_REFERENCE_SIDE * CasinoGrid.CELL_SIZE)
+	var scale := minf(view.x * 0.95 / reference, view.y * 0.95 / reference)
 	camera.zoom = Vector2(scale, scale)
 	camera.make_current()
+
+
+## Smoothly trails the player, keeping the camera move in sync with each step.
+func _follow_camera(delta: float) -> void:
+	if level_camera == null or not is_instance_valid(level_camera):
+		return
+	var player_node := get_tree().get_first_node_in_group("player") as Node2D
+	if player_node == null:
+		return
+	var target := player_node.global_position + CAMERA_OFFSET
+	var weight := 1.0 - exp(-CAMERA_FOLLOW_SPEED * delta)
+	level_camera.global_position = level_camera.global_position.lerp(target, weight)
+
+
+func _camera_target() -> Vector2:
+	var player_node := get_tree().get_first_node_in_group("player") as Node2D
+	if player_node != null:
+		return player_node.global_position + CAMERA_OFFSET
+	if grid != null:
+		return Vector2(grid.width, grid.height) * CasinoGrid.CELL_SIZE * 0.5
+	return Vector2.ZERO
 
 
 ## Picks a free cell inside a room for a prop without cutting the map in two.

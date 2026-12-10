@@ -1,14 +1,17 @@
 extends CharacterBody2D
 ## Room-based player: one WASD press moves to the connected neighbouring room.
+## The player spends at most [member moves_left] room steps per turn; Shift
+## ends the turn early (handled by GameManager).
 ## Expects animations named "idle_<dir>" and "walk_<dir>" (right, up, left, down).
 
 ## Duration of the room-to-room dash, in seconds.
-@export var room_step_duration := 0.18
+@export var room_step_duration := 0.27
 
 var current_room := -1
 var current_cell := Vector2i.ZERO
 var facing := "down"
 var is_moving := false
+var moves_left := 0
 var step_tween: Tween = null
 
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
@@ -26,10 +29,17 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if is_moving or GameManager.grid == null:
 		return
+	if not GameManager.is_player_turn() or moves_left <= 0:
+		return
 	var direction := _read_direction()
 	if direction == Vector2i.ZERO:
 		return
 	_try_move(direction)
+
+
+## Resets the room steps available for a new player turn.
+func begin_turn(max_moves: int) -> void:
+	moves_left = maxi(max_moves, 0)
 
 
 ## Snaps the player to the center of [param room_index].
@@ -94,6 +104,9 @@ func _finish_move(room_index: int) -> void:
 	grid.player_cell = current_cell
 	sprite.play("idle_" + facing)
 	is_moving = false
+	moves_left = maxi(moves_left - 1, 0)
+	if moves_left == 0:
+		GameManager.end_player_turn()
 
 
 func _cancel_step() -> void:

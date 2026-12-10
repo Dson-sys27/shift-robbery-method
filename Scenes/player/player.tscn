@@ -13,6 +13,7 @@ script = ExtResource("1_cvnsp")
 
 [node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="." unique_id=1194574169]
 position = Vector2(0, -16)
+scale = Vector2(1.25, 1.25)
 sprite_frames = ExtResource("2_6t5aa")
 animation = &"idle_down"
 

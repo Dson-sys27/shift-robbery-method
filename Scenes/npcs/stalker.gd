@@ -1,17 +1,14 @@
 extends CharacterBody2D
-## Prototype NPC: patrols near its spawn room, investigates prop alerts and
-## chases the player when it can see them. Movement is room based, like the
-## player: one room per [member step_interval] seconds, snapping to the center.
+## Turn-based NPC: on its turn it spots the player, investigates prop alerts or
+## patrols near its spawn room, then walks up to a few rooms towards its target.
+## Movement is room based, like the player: one room per step, snapping to the
+## center (GDD 5.8, P77).
 
-enum AIState { PATROL, INVESTIGATE, CHASE, RECHECK }
+enum AIState { PATROL, INVESTIGATE, CHASE }
 
-@export var step_interval := 0.5
-@export var room_step_duration := 0.18
+@export var room_step_duration := 0.27
 @export var vision_radius_cells := 5
 @export var patrol_radius_rooms := 2
-@export var reaction_delay := 0.25
-@export var recheck_interval := 0.5
-@export var patrol_wait_time := 0.8
 @export var debug_path := false
 
 var spawn_room := -1
@@ -20,10 +17,6 @@ var target_room := -1
 var room_path: Array[int] = []
 var current_cell := Vector2i.ZERO
 var state: AIState = AIState.PATROL
-var state_timer := 0.0
-var patrol_timer := 0.0
-var step_timer := 0.0
-var is_stepping := false
 var sighting_registered := false
 var facing := "down"
 var step_tween: Tween = null
@@ -33,12 +26,11 @@ var _connected_props: Dictionary = {}
 
 
 func _ready() -> void:
-	# The prototype scene had this NPC in the player group; keep groups accurate.
+	# Older copies of this scene lived in the player group; keep groups accurate.
 	if is_in_group("player"):
 		remove_from_group("player")
 	add_to_group("npc")
 	call_deferred("refresh_alert_connections")
-	step_timer = step_interval
 	sprite.play("idle_" + facing)
 
 
@@ -55,8 +47,7 @@ func set_spawn_room(room_index: int) -> void:
 	room_path.clear()
 	target_room = -1
 	state = AIState.PATROL
-	patrol_timer = 0.0
-	step_timer = step_interval
+	sighting_registered = false
 	velocity = Vector2.ZERO
 
 
@@ -81,86 +72,63 @@ func refresh_alert_connections() -> void:
 			_connected_props.erase(prop)
 
 
-func _physics_process(delta: float) -> void:
-	var grid: CasinoGrid = GameManager.grid
-	if grid == null:
+## Runs one NPC turn: observe, choose a route and walk up to [param max_steps].
+func take_turn(max_steps: int = 3) -> void:
+	if GameManager.grid == null or current_room < 0:
 		return
+	_update_awareness()
+	_choose_target()
+	var steps := 0
+	while steps < max_steps and is_inside_tree():
+		if room_path.is_empty():
+			break
+		var grid: CasinoGrid = GameManager.grid
+		if grid == null:
+			return
+		var next_room: int = room_path[0]
+		if next_room == current_room or not grid.is_room_connected(current_room, next_room):
+			room_path.clear()
+			break
+		room_path.remove_at(0)
+		await _step_to(next_room)
+		steps += 1
+	if not is_inside_tree():
+		return
+	_finish_turn()
 
-	var seen := false
-	var distance := -1
+
+## Updates the AI state from what the NPC can see at the start of its turn.
+func _update_awareness() -> void:
+	var grid: CasinoGrid = GameManager.grid
 	var player_cell := grid.player_cell
 	if player_cell != Vector2i(-1, -1) and _can_see(current_cell, player_cell):
-		seen = true
-		distance = _manhattan(current_cell, player_cell)
-
-	if seen:
 		if not sighting_registered:
-			_register_sighting(distance)
+			_register_sighting(_manhattan(current_cell, player_cell))
 			sighting_registered = true
 		state = AIState.CHASE
 		_set_target_room(grid.room_at_cell(player_cell))
-	else:
-		if state == AIState.CHASE:
-			state = AIState.RECHECK
-			state_timer = recheck_interval
-
-	match state:
-		AIState.PATROL:
-			_patrol(delta)
-		AIState.INVESTIGATE:
-			_investigate()
-		AIState.CHASE:
-			pass
-		AIState.RECHECK:
-			_recheck(delta)
-
-	_advance_step(delta)
-	_update_animation()
+	elif state == AIState.CHASE:
+		# Lost the player: go back to patrolling from here.
+		sighting_registered = false
+		state = AIState.PATROL
+		target_room = -1
+		room_path.clear()
 
 
-func _can_see(from: Vector2i, to: Vector2i) -> bool:
+## Picks a target for this turn when the NPC has no route left.
+func _choose_target() -> void:
 	var grid: CasinoGrid = GameManager.grid
-	if _manhattan(from, to) > vision_radius_cells:
-		return false
-	return grid.has_line_of_sight(from, to)
-
-
-func _register_sighting(distance: int) -> void:
-	var id := StringName("spotted_d4plus")
-	var weight := 0.0
-	if distance <= 1:
-		id = StringName("spotted_d1")
-		weight = 1.0
-	elif distance <= 3:
-		id = StringName("spotted_d2_3")
-		weight = 0.4
-	RunManager.run_log.add_error(id, weight)
-	if debug_path:
-		print("Sighting %s at %d cells" % [id, distance])
-	# TODO: P77/P78/P95 - S9/S10: error weight and capture rules are not confirmed.
-
-
-## Replaces the current route with the shortest room path to [param room_index].
-func _set_target_room(room_index: int) -> void:
-	var grid: CasinoGrid = GameManager.grid
-	if grid == null or room_index < 0:
+	if grid == null:
 		return
-	if target_room == room_index:
+	if state == AIState.CHASE:
 		return
-	target_room = room_index
-	room_path = grid.find_room_path(current_room, room_index)
-	if debug_path:
-		print("Room path to %d: %d rooms" % [room_index, room_path.size()])
-
-
-func _patrol(delta: float) -> void:
+	if state == AIState.INVESTIGATE:
+		if room_path.is_empty():
+			state = AIState.PATROL
+			target_room = -1
+		return
 	if not room_path.is_empty():
 		return
-	patrol_timer -= delta
-	if patrol_timer > 0.0:
-		return
-	patrol_timer = patrol_wait_time
-	var grid: CasinoGrid = GameManager.grid
 	var candidates := _rooms_within(grid, spawn_room, patrol_radius_rooms)
 	if candidates.is_empty():
 		return
@@ -193,23 +161,6 @@ func _rooms_within(grid: CasinoGrid, origin: int, radius: int) -> Array[int]:
 	return result
 
 
-func _investigate() -> void:
-	if room_path.is_empty():
-		state = AIState.RECHECK
-		state_timer = recheck_interval
-
-
-func _recheck(delta: float) -> void:
-	state_timer -= delta
-	if state_timer > 0.0:
-		return
-	sighting_registered = false
-	target_room = -1
-	room_path.clear()
-	state = AIState.PATROL
-	patrol_timer = 0.0
-
-
 func _on_alert_emitted(cell: Vector2i) -> void:
 	if state == AIState.CHASE:
 		return
@@ -223,42 +174,65 @@ func _on_alert_emitted(cell: Vector2i) -> void:
 	state = AIState.INVESTIGATE
 
 
-## Spends one tick of [member step_interval] and starts the next room step.
-## The timer keeps running during the step tween so rooms advance every interval.
-func _advance_step(delta: float) -> void:
-	step_timer -= delta
-	if is_stepping or step_timer > 0.0 or room_path.is_empty():
-		return
+## Replaces the current route with the shortest room path to [param room_index].
+func _set_target_room(room_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
-	var next_room: int = room_path[0]
-	if next_room == current_room or not grid.is_room_connected(current_room, next_room):
-		room_path.clear()
+	if grid == null or room_index < 0:
 		return
-	room_path.remove_at(0)
-	_start_step(next_room)
+	if target_room == room_index and not room_path.is_empty():
+		return
+	target_room = room_index
+	room_path = grid.find_room_path(current_room, room_index)
+	if debug_path:
+		print("Room path to %d: %d rooms" % [room_index, room_path.size()])
 
 
-func _start_step(next_room: int) -> void:
+func _finish_turn() -> void:
+	if state == AIState.INVESTIGATE and room_path.is_empty():
+		state = AIState.PATROL
+		target_room = -1
+
+
+func _can_see(from: Vector2i, to: Vector2i) -> bool:
 	var grid: CasinoGrid = GameManager.grid
+	if _manhattan(from, to) > vision_radius_cells:
+		return false
+	return grid.has_line_of_sight(from, to)
+
+
+func _register_sighting(distance: int) -> void:
+	var id := StringName("spotted_d4plus")
+	var weight := 0.0
+	if distance <= 1:
+		id = StringName("spotted_d1")
+		weight = 1.0
+	elif distance <= 3:
+		id = StringName("spotted_d2_3")
+		weight = 0.4
+	RunManager.run_log.add_error(id, weight)
+	if debug_path:
+		print("Sighting %s at %d cells" % [id, distance])
+	# TODO: P77/P78/P95 - S9/S10: error weight and capture rules are not confirmed.
+
+
+## Animates one room step and waits for it to finish.
+func _step_to(next_room: int) -> void:
+	var grid: CasinoGrid = GameManager.grid
+	if grid == null:
+		return
 	var next_cell := grid.get_room_center(next_room)
-	var delta_cell := next_cell - current_cell
-	facing = _direction_name(delta_cell)
+	facing = _direction_name(next_cell - current_cell)
 	sprite.play("walk_" + facing)
-	is_stepping = true
-	step_timer = step_interval
 	step_tween = create_tween()
 	step_tween.tween_property(
 		self, "global_position", grid.cell_to_world(next_cell), room_step_duration)
-	step_tween.tween_callback(_finish_step.bind(next_room))
-
-
-func _finish_step(next_room: int) -> void:
-	var grid: CasinoGrid = GameManager.grid
-	current_room = next_room
-	current_cell = grid.get_room_center(next_room)
-	global_position = grid.cell_to_world(current_cell)
-	is_stepping = false
+	await step_tween.finished
 	step_tween = null
+	if not is_inside_tree():
+		return
+	current_room = next_room
+	current_cell = next_cell
+	global_position = grid.cell_to_world(current_cell)
 	sprite.play("idle_" + facing)
 
 
@@ -266,14 +240,7 @@ func _cancel_step() -> void:
 	if step_tween != null and step_tween.is_valid():
 		step_tween.kill()
 	step_tween = null
-	is_stepping = false
 	velocity = Vector2.ZERO
-
-
-func _update_animation() -> void:
-	if is_stepping:
-		return
-	sprite.play("idle_" + facing)
 
 
 func _direction_name(direction: Vector2i) -> String:
