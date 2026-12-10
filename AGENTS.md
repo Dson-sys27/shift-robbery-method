@@ -136,9 +136,10 @@ Update this table when you start and finish a task, so other agents avoid the sa
 | WS | Task | Owner | Files / scenes being touched | Status |
 |---|---|---|---|---|
 | 1 | Run flow base (`RunManager`, placeholder phases) | Daniel | `Scripts/core/`, `Scripts/phases/`, `Scenes/phases/` | Done |
-| — | Casino prototype (procedural grid, cell movement, alert NPCs) | David | `Scripts/singleton/`, `Scripts/interactive/`, `Scripts/player.gd`, `Scenes/main.tscn`, `Scenes/npcs/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | In progress (branch `terrain-day-dave`) |
+| — | Casino prototype (procedural grid, room movement, alert NPCs) | David | `Scripts/singleton/`, `Scripts/interactive/`, `Scripts/player.gd`, `Scenes/main.tscn`, `Scenes/npcs/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | In progress (branch `terrain-day-dave`) |
 | — | Terrain patterns, day growth, slot-machine rows, 1-cell/s NPC, high score | David | `Scripts/singleton/game_manager.gd`, `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd`, `Scenes/npcs/stalker.gd`, `Scripts/phases/phase_placeholder.gd`, `Scenes/scenario/casino.tscn` | In progress (branch `terrain-day-dave`) |
 | — | Preset-style generation: slot grid, rooms 7–20, 1–4 doors, straight 2-cell corridors, 4-row back wall, map up to 112 | David | `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/terrain_generator.gd`, `Scripts/singleton/game_manager.gd`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md`, `AGENTS.md` | Integrated in `main`; F6 visual check pending |
+| — | Square room board: fixed 5×5 rooms, 1-cell corridors, growth by room count, room-to-room movement (player + NPC), fixed full-map camera | David | `Scripts/singleton/casino_grid.gd`, `Scripts/singleton/game_manager.gd`, `Scripts/player.gd`, `Scenes/npcs/stalker.gd`, `Scenes/main.tscn`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md`, `AGENTS.md` | Integrated in `main`; F6/F1 visual check pending |
 
 ## 9. Art and assets
 

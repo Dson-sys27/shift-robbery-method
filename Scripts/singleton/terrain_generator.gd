@@ -1,7 +1,7 @@
 extends Node
 ## Draws the procedural CasinoGrid with the TileSet patterns from casino.tscn.
 ## Walls follow map_preset.txt: a four-tile back wall, one-tile side and front
-## borders, and two-cell door openings on every side.
+## borders, and one-cell door openings on every side.
 
 ## Pattern indices come from Scenes/scenario/casino.tscn (TileSet pattern_0..18).
 const TILE_PATTERNS: Dictionary = {

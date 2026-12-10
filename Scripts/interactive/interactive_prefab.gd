@@ -1,8 +1,9 @@
 class_name InteractivePref
 extends StaticBody2D
 ## Base class for interactive props. Emits an alert on its own grid cell.
+## With room-based movement a prop is usable when the player shares its room.
 
-## Alert broadcast when the prop is used. NPCs pathfind to the given cell.
+## Alert broadcast when the prop is used. NPCs move to the given cell's room.
 signal alert_emitted(cell: Vector2i)
 
 @onready var trigger_area : Area2D = $Area2D
@@ -39,6 +40,18 @@ func refresh_grid_cell() -> void:
 		grid.set_prop(registered_cell, false)
 	registered_cell = grid.world_to_cell(global_position)
 	grid.set_prop(registered_cell, true)
+
+
+## True when the player stands in the same room as this prop.
+func player_in_range() -> bool:
+	var grid: CasinoGrid = GameManager.grid
+	if grid == null or player == null:
+		return false
+	var room := grid.room_at_cell(grid.world_to_cell(global_position))
+	if room < 0:
+		return false
+	var player_room = player.get("current_room")
+	return typeof(player_room) == TYPE_INT and int(player_room) == room
 
 
 ## Broadcasts an alert from this prop's current cell (environment interaction).

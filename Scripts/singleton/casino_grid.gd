@@ -1,27 +1,31 @@
 class_name CasinoGrid
 extends RefCounted
 ## Logical square grid shared by the player, props and NPCs.
-## Rooms are generated procedurally and connected with corridors (GDD 7.1).
+## Rooms are fixed-size and placed on a square board: each board slot holds one
+## room and the corridors between slots connect them (GDD 7.1, 7.3).
 
 const CELL_SIZE := 16
 const INF := 1 << 28
 
-## Room interior size range, excluding walls (GDD 7.1, map preset).
-const ROOM_MIN := 7
-const ROOM_MAX := 20
+## Fixed room interior, excluding walls (model embedded in casino.tscn).
+const ROOM_INNER := 5
 
-## The preset draws a four-tile-tall back wall (pattern 1) above every room.
-const TOP_WALL_HEIGHT := 4
-const BOTTOM_WALL_HEIGHT := 1
+## Wall grammar copied from the preset: tall back band, one-cell sides and front.
+const WALL_SIDE := 1
+const WALL_BACK := 4
+const WALL_FRONT := 1
+const ROOM_WIDTH := ROOM_INNER + WALL_SIDE * 2
+const ROOM_HEIGHT := WALL_BACK + ROOM_INNER + WALL_FRONT
 
-## Corridors and door openings are two cells wide, like the map preset.
-const CORRIDOR_WIDTH := 2
+## Distance between two board slots. Rooms keep a gap on every side, and the
+## leftover cells are where the one-cell corridors are carved.
+const SLOT_PITCH := 11
 
-## Minimum free cells between two room walls (map preset style).
-const ROOM_GAP := 2
-
-## Blank space kept around the generated block of rooms.
+## Blank space kept around the whole board.
 const OUTER_MARGIN := 2
+
+## Kept as an alias for the terrain painter.
+const TOP_WALL_HEIGHT := WALL_BACK
 
 enum Cell { FLOOR, WALL }
 enum PathAlgorithm { ASTAR, DIJKSTRA }
@@ -33,99 +37,60 @@ var prop_cells: Dictionary = {}
 var player_cell := Vector2i(-1, -1)
 var entrance := Vector2i.ZERO
 var exit := Vector2i.ZERO
+var entrance_room := 0
+var exit_room := 0
 
 var _room_rects: Array[Rect2i] = []
 var _room_centers: Array[Vector2i] = []
 var _room_slots: Array[Vector2i] = []
+var _room_neighbors: Array = []
 var _corridor_rects: Array[Rect2i] = []
+var _board_origin := Vector2i.ZERO
 
 
-## Builds a new grid from [param seed] with square [param size].
-## [param room_budget] overrides the automatic room count; 0 keeps the old rule.
-func generate(seed_value: int, size: int, room_budget: int = 0) -> void:
+## Builds a new square board holding [param room_budget] rooms.
+## The map size follows the number of rooms, not the other way round.
+func generate(seed_value: int, room_budget: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	width = maxi(size, 40)
+	var target := maxi(room_budget, 1)
+	var board_side := maxi(ceili(sqrt(float(target))), 1)
+	_reset(board_side)
+	var chosen := _choose_slots(rng, board_side, target)
+	_place_rooms(chosen)
+	_connect_rooms(rng)
+	_set_endpoints()
+
+
+## Clears the grid and computes a square map for a [param board_side] slots board.
+func _reset(board_side: int) -> void:
+	var content_w := (board_side - 1) * SLOT_PITCH + ROOM_WIDTH
+	var content_h := (board_side - 1) * SLOT_PITCH + ROOM_HEIGHT
+	var content := maxi(content_w, content_h)
+	width = content + OUTER_MARGIN * 2
 	height = width
+	_board_origin = Vector2i((width - content_w) / 2, (height - content_h) / 2)
 	cells.clear()
 	cells.resize(width * height)
 	cells.fill(Cell.WALL)
 	prop_cells.clear()
 	player_cell = Vector2i(-1, -1)
+	entrance = Vector2i.ZERO
+	exit = Vector2i.ZERO
+	entrance_room = 0
+	exit_room = 0
 	_room_rects.clear()
 	_room_centers.clear()
 	_room_slots.clear()
+	_room_neighbors.clear()
 	_corridor_rects.clear()
-	var layout := _plan_layout(room_budget)
-	_place_rooms(rng, layout)
-	_connect_rooms(rng)
-	_set_endpoints()
 
 
-## Chooses the slot grid (columns, rows and maximum room side) that best fits
-## [param room_budget] rooms inside the current map, following the preset.
-func _plan_layout(room_budget: int) -> Dictionary:
-	var target := room_budget if room_budget > 0 else clampi(width / 7, 3, 6)
-	var best: Dictionary = {}
-	var best_room := -INF
-	var best_balance := INF
-	for cols in range(1, target + 1):
-		var rows := ceili(float(target) / float(cols))
-		var room_w := (width - OUTER_MARGIN * 2 - (cols - 1) * ROOM_GAP) / cols - 2
-		var room_h := (height - OUTER_MARGIN * 2 - (rows - 1) * ROOM_GAP) / rows \
-			- TOP_WALL_HEIGHT - BOTTOM_WALL_HEIGHT
-		var room_side := mini(ROOM_MAX, mini(room_w, room_h))
-		var balance := absi(cols - rows)
-		if room_side > best_room or (room_side == best_room and balance < best_balance):
-			best_room = room_side
-			best_balance = balance
-			best = {
-				"cols": cols,
-				"rows": rows,
-				"room": maxi(room_side, ROOM_MIN),
-				"target": target,
-			}
-	if best.is_empty():
-		best = {"cols": 1, "rows": target, "room": ROOM_MIN, "target": target}
-	return best
-
-
-func _place_rooms(rng: RandomNumberGenerator, layout: Dictionary) -> void:
-	var cols: int = int(layout["cols"])
-	var rows: int = int(layout["rows"])
-	var room_max: int = int(layout["room"])
-	var target: int = int(layout["target"])
-	var slot_w := room_max + 2
-	var slot_h := room_max + TOP_WALL_HEIGHT + BOTTOM_WALL_HEIGHT
-	var grid_w := cols * slot_w + (cols - 1) * ROOM_GAP
-	var grid_h := rows * slot_h + (rows - 1) * ROOM_GAP
-	var origin_x := (width - grid_w) / 2
-	var origin_y := (height - grid_h) / 2
-	for slot in _choose_slots(rng, cols, rows, target):
-		var slot_x := origin_x + slot.x * (slot_w + ROOM_GAP)
-		var slot_y := origin_y + slot.y * (slot_h + ROOM_GAP)
-		var side := rng.randi_range(ROOM_MIN, room_max)
-		var roll := rng.randf()
-		if roll < 0.25:
-			side = room_max
-		elif roll < 0.4:
-			side = ROOM_MIN
-		var center := Vector2i(
-			slot_x + 1 + room_max / 2,
-			slot_y + TOP_WALL_HEIGHT + room_max / 2)
-		var rect := Rect2i(center.x - side / 2, center.y - side / 2, side, side)
-		_carve_rect(rect)
-		_room_rects.append(rect)
-		_room_centers.append(center)
-		_room_slots.append(slot)
-
-
-## Picks [param target] connected slots so every room can reach the others
-## through the shared corridors.
-func _choose_slots(rng: RandomNumberGenerator, cols: int, rows: int, target: int) -> Array[Vector2i]:
+## Picks [param target] connected board slots so every room can reach the rest.
+func _choose_slots(rng: RandomNumberGenerator, side: int, target: int) -> Array[Vector2i]:
 	var all_slots: Array[Vector2i] = []
-	for y in range(rows):
-		for x in range(cols):
+	for y in range(side):
+		for x in range(side):
 			all_slots.append(Vector2i(x, y))
 	_shuffle(all_slots, rng)
 	var chosen: Array[Vector2i] = []
@@ -138,7 +103,7 @@ func _choose_slots(rng: RandomNumberGenerator, cols: int, rows: int, target: int
 		for slot in chosen:
 			for offset in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]:
 				var next: Vector2i = slot + offset
-				if next.x < 0 or next.y < 0 or next.x >= cols or next.y >= rows:
+				if next.x < 0 or next.y < 0 or next.x >= side or next.y >= side:
 					continue
 				if taken.has(next) or candidates.has(next):
 					continue
@@ -151,12 +116,26 @@ func _choose_slots(rng: RandomNumberGenerator, cols: int, rows: int, target: int
 	return chosen
 
 
+## Carves the fixed 5x5 interior of every chosen slot.
+func _place_rooms(chosen: Array[Vector2i]) -> void:
+	for slot in chosen:
+		var base := _board_origin + Vector2i(slot.x * SLOT_PITCH, slot.y * SLOT_PITCH)
+		var interior := Rect2i(
+			base + Vector2i(WALL_SIDE, WALL_BACK),
+			Vector2i(ROOM_INNER, ROOM_INNER))
+		_carve_rect(interior)
+		_room_rects.append(interior)
+		_room_centers.append(interior.position + Vector2i(ROOM_INNER / 2, ROOM_INNER / 2))
+		_room_slots.append(slot)
+		_room_neighbors.append([])
+
+
 ## Rooms generated on this grid, used to place props against their back wall.
 func get_rooms() -> Array[Rect2i]:
 	return _room_rects.duplicate()
 
 
-## Centers of the generated rooms, used to check reachability after props.
+## Centers of the generated rooms, used by room-based movement and spawns.
 func get_room_centers() -> Array[Vector2i]:
 	return _room_centers.duplicate()
 
@@ -166,12 +145,109 @@ func get_corridor_rects() -> Array[Rect2i]:
 	return _corridor_rects.duplicate()
 
 
+## Board slots occupied by rooms, used to derive room adjacency.
+func get_room_slots() -> Array[Vector2i]:
+	return _room_slots.duplicate()
+
+
+func room_count() -> int:
+	return _room_rects.size()
+
+
+func get_room_center(index: int) -> Vector2i:
+	if index < 0 or index >= _room_centers.size():
+		return Vector2i(-1, -1)
+	return _room_centers[index]
+
+
+func get_room_rect(index: int) -> Rect2i:
+	if index < 0 or index >= _room_rects.size():
+		return Rect2i()
+	return _room_rects[index]
+
+
+## Index of the room whose interior contains [param cell], or -1.
+func room_at_cell(cell: Vector2i) -> int:
+	for i in range(_room_rects.size()):
+		if _room_rects[i].has_point(cell):
+			return i
+	return -1
+
+
+func room_at_world(pos: Vector2) -> int:
+	return room_at_cell(world_to_cell(pos))
+
+
+## Rooms openly connected to [param index] through a corridor.
+func get_room_neighbors(index: int) -> Array[int]:
+	var result: Array[int] = []
+	if index < 0 or index >= _room_neighbors.size():
+		return result
+	for other in _room_neighbors[index]:
+		result.append(int(other))
+	return result
+
+
+## Connected room reached from [param index] going [param direction], or -1.
+func get_room_neighbor(index: int, direction: Vector2i) -> int:
+	if index < 0 or index >= _room_slots.size():
+		return -1
+	for other in _room_neighbors[index]:
+		if _room_slots[other] - _room_slots[index] == direction:
+			return other
+	return -1
+
+
+func get_room_direction(from_room: int, to_room: int) -> Vector2i:
+	if from_room < 0 or to_room < 0:
+		return Vector2i.ZERO
+	if from_room >= _room_slots.size() or to_room >= _room_slots.size():
+		return Vector2i.ZERO
+	var delta := _room_slots[to_room] - _room_slots[from_room]
+	if absi(delta.x) + absi(delta.y) != 1:
+		return Vector2i.ZERO
+	return delta
+
+
+func is_room_connected(a: int, b: int) -> bool:
+	if a < 0 or a >= _room_neighbors.size():
+		return false
+	return _room_neighbors[a].has(b)
+
+
+## Room indices to walk through to go from [param from_room] to [param to_room],
+## excluding the start room and including the goal. Empty when unreachable.
+func find_room_path(from_room: int, to_room: int) -> Array[int]:
+	var path: Array[int] = []
+	if from_room < 0 or to_room < 0:
+		return path
+	if from_room >= _room_neighbors.size() or to_room >= _room_neighbors.size():
+		return path
+	if from_room == to_room:
+		return path
+	var came_from: Dictionary = {}
+	var visited: Dictionary = {from_room: true}
+	var queue: Array[int] = [from_room]
+	while not queue.is_empty():
+		var current: int = queue.pop_front()
+		if current == to_room:
+			var node := current
+			while node != from_room:
+				path.push_front(node)
+				node = int(came_from[node])
+			return path
+		for neighbor in _room_neighbors[current]:
+			if visited.has(int(neighbor)):
+				continue
+			visited[int(neighbor)] = true
+			came_from[int(neighbor)] = current
+			queue.append(int(neighbor))
+	return path
+
+
 ## True when [param cell] belongs to the interior of a generated room.
 func is_in_room(cell: Vector2i) -> bool:
-	for rect in _room_rects:
-		if rect.has_point(cell):
-			return true
-	return false
+	return room_at_cell(cell) >= 0
 
 
 func _connect_rooms(rng: RandomNumberGenerator) -> void:
@@ -194,7 +270,7 @@ func _connect_rooms(rng: RandomNumberGenerator) -> void:
 		visited[edge.y] = true
 		_register_edge(edge.x, edge.y, edges, degrees)
 		_add_frontier(edge.y, visited, frontier, edges)
-	# A few extra doors between rooms that already share a side.
+	# A few extra corridors between rooms that already share a side.
 	for a in range(count):
 		for b in range(a + 1, count):
 			var key := Vector2i(mini(a, b), maxi(a, b))
@@ -202,7 +278,7 @@ func _connect_rooms(rng: RandomNumberGenerator) -> void:
 				continue
 			if not _are_slots_adjacent(_room_slots[a], _room_slots[b]):
 				continue
-			if rng.randf() < 0.25:
+			if rng.randf() < 0.3:
 				_register_edge(a, b, edges, degrees)
 	for key in edges.keys():
 		_carve_corridor(int(key.x), int(key.y))
@@ -226,60 +302,54 @@ func _register_edge(a: int, b: int, edges: Dictionary, degrees: Array[int]) -> v
 	edges[key] = true
 	degrees[a] += 1
 	degrees[b] += 1
+	_room_neighbors[a].append(b)
+	_room_neighbors[b].append(a)
 
 
 func _are_slots_adjacent(a: Vector2i, b: Vector2i) -> bool:
 	return absi(a.x - b.x) + absi(a.y - b.y) == 1
 
 
-## Carves a straight two-cell corridor through the wall shared by two rooms.
+## Carves a straight one-cell corridor between the centers of two rooms.
 func _carve_corridor(a: int, b: int) -> void:
-	var slot_a: Vector2i = _room_slots[a]
-	var slot_b: Vector2i = _room_slots[b]
-	if slot_a.y == slot_b.y:
-		var left := a if slot_a.x < slot_b.x else b
+	if _room_slots[a].y == _room_slots[b].y:
+		var left := a if _room_slots[a].x < _room_slots[b].x else b
 		var right := b if left == a else a
-		var dy := _room_centers[left].y - CORRIDOR_WIDTH / 2
+		var y := _room_centers[left].y
 		var from_x := _room_rects[left].end.x
 		var to_x := _room_rects[right].position.x - 1
 		for x in range(from_x, to_x + 1):
-			for d in range(CORRIDOR_WIDTH):
-				_set_cell(Vector2i(x, dy + d), Cell.FLOOR)
-		_corridor_rects.append(
-			Rect2i(from_x, dy, to_x - from_x + 1, CORRIDOR_WIDTH))
+			_set_cell(Vector2i(x, y), Cell.FLOOR)
+		_corridor_rects.append(Rect2i(from_x, y, to_x - from_x + 1, 1))
 	else:
-		var top := a if slot_a.y < slot_b.y else b
+		var top := a if _room_slots[a].y < _room_slots[b].y else b
 		var bottom := b if top == a else a
-		var dx := _room_centers[top].x - CORRIDOR_WIDTH / 2
+		var x := _room_centers[top].x
 		var from_y := _room_rects[top].end.y
 		var to_y := _room_rects[bottom].position.y - 1
 		for y in range(from_y, to_y + 1):
-			for d in range(CORRIDOR_WIDTH):
-				_set_cell(Vector2i(dx + d, y), Cell.FLOOR)
-		_corridor_rects.append(
-			Rect2i(dx, from_y, CORRIDOR_WIDTH, to_y - from_y + 1))
+			_set_cell(Vector2i(x, y), Cell.FLOOR)
+		_corridor_rects.append(Rect2i(x, from_y, 1, to_y - from_y + 1))
 
 
-## Entrance is the top-left room, exit the bottom-right one.
+## Entrance is the room closest to the top-left corner, exit the closest to the
+## bottom-right one.
 func _set_endpoints() -> void:
 	if _room_centers.is_empty():
 		return
-	var entrance_index := 0
-	var exit_index := 0
 	var best_start := INF
 	var best_end := -INF
 	for i in range(_room_rects.size()):
-		var rect := _room_rects[i]
-		var start_score := rect.position.x + rect.position.y
-		var end_score := rect.end.x + rect.end.y
-		if start_score < best_start:
-			best_start = start_score
-			entrance_index = i
-		if end_score > best_end:
-			best_end = end_score
-			exit_index = i
-	entrance = _room_centers[entrance_index]
-	exit = _room_centers[exit_index]
+		var slot := _room_slots[i]
+		var score := slot.x + slot.y
+		if score < best_start:
+			best_start = score
+			entrance_room = i
+		if score > best_end:
+			best_end = score
+			exit_room = i
+	entrance = _room_centers[entrance_room]
+	exit = _room_centers[exit_room]
 
 
 func _carve_rect(rect: Rect2i) -> void:

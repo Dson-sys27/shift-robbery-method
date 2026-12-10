@@ -3,9 +3,6 @@ extends Node
 ## Run-level state lives in RunManager, not here (AGENTS.md section 5).
 
 # Constants
-const START_SIZE: int = 48
-const SIZE_STEP: int = 8
-const MAX_SIZE: int = 112
 const START_ROOMS: int = 7
 const MAX_ROOMS: int = 15
 const SEED_STEP: int = 7919
@@ -34,6 +31,8 @@ var spawned_props: Array[Node2D] = []
 
 
 func _ready() -> void:
+	# Keep the fixed camera fitted if the window is resized.
+	get_viewport().size_changed.connect(_configure_camera)
 	check_if_loaded()
 	if game_state != GAME_STATE.searching:
 		return
@@ -69,18 +68,12 @@ func get_current_day() -> int:
 	return maxi(RunManager.day, 1)
 
 
-func get_size_for_day(day: int) -> int:
-	return mini(START_SIZE + (day - 1) * SIZE_STEP, MAX_SIZE)
-
-
 func get_rooms_for_day(day: int) -> int:
 	return mini(START_ROOMS + day - 1, MAX_ROOMS)
 
 
-func get_new_size() -> int:
-	return get_size_for_day(get_current_day())
-
-
+## Daily difficulty still grows with the number of rooms; the grid derives the
+## square map size from it (CasinoGrid.generate).
 func get_new_exp_mult() -> float:
 	return float(map_size) / 10.0
 
@@ -88,13 +81,13 @@ func get_new_exp_mult() -> float:
 ## Rebuilds the whole prototype for [param day]: grid, walls, props and actors.
 func initialize_for_day(day: int) -> void:
 	_clear_spawned_props()
-	map_size = get_size_for_day(day)
 	var run_seed := RunManager.run_seed
 	if run_seed == 0:
 		run_seed = randi()
 	var day_seed := run_seed + day * SEED_STEP
 	grid = CasinoGrid.new()
-	grid.generate(day_seed, map_size, get_rooms_for_day(day))
+	grid.generate(day_seed, get_rooms_for_day(day))
+	map_size = grid.width
 	TerrainGenerator.map_size = map_size
 	exp_mult = get_new_exp_mult()
 	game_state = GAME_STATE.starting
@@ -110,7 +103,7 @@ func debug_next_day() -> void:
 	debug_day = get_current_day() + 1
 	initialize_for_day(debug_day)
 	print("Casino prototype: day %d, map %dx%d, rooms %d" % [
-		debug_day, grid.width, grid.height, get_rooms_for_day(debug_day)])
+		debug_day, grid.width, grid.height, grid.room_count()])
 
 
 func next_stage() -> void:
@@ -255,17 +248,19 @@ func _place_actors(day_seed: int) -> void:
 		if machine != null:
 			used[grid.world_to_cell(machine.global_position) + Vector2i.DOWN] = true
 	var player_node := get_tree().get_first_node_in_group("player") as Node2D
-	if player_node != null and player_node.has_method("set_cell"):
-		player_node.call("set_cell", grid.entrance)
-		used[grid.entrance] = true
+	if player_node != null and player_node.has_method("set_room"):
+		player_node.call("set_room", grid.entrance_room)
+	used[grid.entrance] = true
 	grid.player_cell = grid.entrance
 	for npc_node in get_tree().get_nodes_in_group("npc"):
 		var npc := npc_node as Node2D
-		if npc != null and npc.has_method("set_spawn_cell"):
-			var spawn := _pick_cell(used, grid.entrance, 5, rng)
-			npc.call("set_spawn_cell", spawn)
-			used[spawn] = true
-		if npc != null and npc.has_method("refresh_alert_connections"):
+		if npc == null:
+			continue
+		var npc_room := _pick_npc_room(rng)
+		if npc.has_method("set_spawn_room"):
+			npc.call("set_spawn_room", npc_room)
+		used[grid.get_room_center(npc_room)] = true
+		if npc.has_method("refresh_alert_connections"):
 			npc.call("refresh_alert_connections")
 	for prop_node in get_tree().get_nodes_in_group("interactive"):
 		var prop := prop_node as Node2D
@@ -278,34 +273,64 @@ func _place_actors(day_seed: int) -> void:
 		used[cell] = true
 		if prop.has_method("refresh_grid_cell"):
 			prop.call("refresh_grid_cell")
+	_configure_camera()
 
 
-func _pick_cell(used: Dictionary, origin: Vector2i, min_distance: int, rng: RandomNumberGenerator) -> Vector2i:
-	var candidates := grid.get_free_cells()
-	_shuffle(candidates, rng)
-	for cell in candidates:
-		if used.has(cell) or cell == grid.exit:
+## Picks a room for the NPC that is never the player's starting room.
+func _pick_npc_room(rng: RandomNumberGenerator) -> int:
+	var candidates: Array[int] = []
+	for i in range(grid.room_count()):
+		if i == grid.entrance_room:
 			continue
-		if absi(cell.x - origin.x) + absi(cell.y - origin.y) < min_distance:
+		if i == grid.exit_room and grid.room_count() > 2:
 			continue
-		return cell
-	return grid.entrance
+		candidates.append(i)
+	if candidates.is_empty():
+		for i in range(grid.room_count()):
+			if i != grid.entrance_room:
+				candidates.append(i)
+	if candidates.is_empty():
+		return grid.entrance_room
+	return candidates[rng.randi_range(0, candidates.size() - 1)]
 
 
-## Picks a free cell for a prop without cutting the map in two.
+## Fixed camera that frames and centers the whole level after every rebuild.
+func _configure_camera() -> void:
+	var scene := get_tree().current_scene
+	if scene == null or grid == null:
+		return
+	var player_node := get_tree().get_first_node_in_group("player")
+	if player_node != null:
+		var player_camera := player_node.get_node_or_null("Camera2D") as Camera2D
+		if player_camera != null:
+			player_camera.enabled = false
+	var camera := scene.get_node_or_null("LevelCamera") as Camera2D
+	if camera == null:
+		return
+	camera.enabled = true
+	camera.position_smoothing_enabled = false
+	var world_size := Vector2(
+		grid.width * CasinoGrid.CELL_SIZE,
+		grid.height * CasinoGrid.CELL_SIZE)
+	camera.position = world_size * 0.5
+	var view := get_viewport().get_visible_rect().size
+	var scale := minf(view.x * 0.95 / world_size.x, view.y * 0.95 / world_size.y)
+	camera.zoom = Vector2(scale, scale)
+	camera.make_current()
+
+
+## Picks a free cell inside a room for a prop without cutting the map in two.
 func _pick_prop_cell(used: Dictionary, origin: Vector2i, min_distance: int, rng: RandomNumberGenerator) -> Vector2i:
 	var candidates := grid.get_free_cells()
 	_shuffle(candidates, rng)
 	for cell in candidates:
 		if used.has(cell) or cell == grid.exit or _is_room_center(cell):
 			continue
+		if not grid.is_in_room(cell):
+			continue
 		if absi(cell.x - origin.x) + absi(cell.y - origin.y) < min_distance:
 			continue
-		grid.set_prop(cell, true)
-		var connected := _grid_stays_connected()
-		grid.set_prop(cell, false)
-		if connected:
-			return cell
+		return cell
 	return Vector2i(-1, -1)
 
 

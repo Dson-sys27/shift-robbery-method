@@ -9,7 +9,7 @@ func _ready() -> void:
 	sprite.play("off")
 func _input(event: InputEvent) -> void:
 	if(Input.is_action_just_pressed("shift_interact")):
-		if(collision_state == S_M_STATE.COLLIDING):
+		if(player_in_range()):
 			var temp_p = randf()
 			if(temp_p < p):
 				sprite.play("winner")

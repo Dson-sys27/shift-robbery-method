@@ -1,10 +1,11 @@
 extends CharacterBody2D
-## Grid player: one WASD press moves exactly one cell (turn-based prototype).
+## Room-based player: one WASD press moves to the connected neighbouring room.
 ## Expects animations named "idle_<dir>" and "walk_<dir>" (right, up, left, down).
 
-## Duration of the cell-to-cell animation, in seconds.
-@export var step_duration := 0.12
+## Duration of the room-to-room dash, in seconds.
+@export var room_step_duration := 0.18
 
+var current_room := -1
 var current_cell := Vector2i.ZERO
 var facing := "down"
 var is_moving := false
@@ -16,8 +17,9 @@ var step_tween: Tween = null
 func _ready() -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid != null:
-		current_cell = grid.world_to_cell(global_position)
-		grid.player_cell = current_cell
+		var room_index := grid.room_at_cell(grid.world_to_cell(global_position))
+		if room_index >= 0:
+			set_room(room_index)
 	sprite.play("idle_" + facing)
 
 
@@ -27,21 +29,30 @@ func _process(_delta: float) -> void:
 	var direction := _read_direction()
 	if direction == Vector2i.ZERO:
 		return
-	_step(direction)
+	_try_move(direction)
 
 
-## Places the player instantly on [param cell], cancelling any in-progress tween.
+## Snaps the player to the center of [param room_index].
+func set_room(room_index: int) -> void:
+	var grid: CasinoGrid = GameManager.grid
+	if grid == null or room_index < 0 or room_index >= grid.room_count():
+		return
+	_cancel_step()
+	current_room = room_index
+	current_cell = grid.get_room_center(room_index)
+	global_position = grid.cell_to_world(current_cell)
+	grid.player_cell = current_cell
+	sprite.play("idle_" + facing)
+
+
+## Kept for compatibility: snaps to the room that contains [param cell].
 func set_cell(cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
-	if step_tween != null and step_tween.is_valid():
-		step_tween.kill()
-	is_moving = false
-	current_cell = cell
-	global_position = grid.cell_to_world(cell)
-	grid.player_cell = cell
-	sprite.play("idle_" + facing)
+	var room_index := grid.room_at_cell(cell)
+	if room_index >= 0:
+		set_room(room_index)
 
 
 func _read_direction() -> Vector2i:
@@ -56,27 +67,39 @@ func _read_direction() -> Vector2i:
 	return Vector2i.ZERO
 
 
-func _step(direction: Vector2i) -> void:
+func _try_move(direction: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
-	var target := current_cell + direction
-	if not grid.can_occupy(target):
+	facing = _direction_name(direction)
+	var next_room := grid.get_room_neighbor(current_room, direction)
+	if next_room < 0:
 		sprite.play("idle_" + facing)
 		return
-	facing = _direction_name(direction)
 	sprite.play("walk_" + facing)
 	is_moving = true
 	step_tween = create_tween()
-	step_tween.tween_property(self, "global_position", grid.cell_to_world(target), step_duration)
-	step_tween.tween_callback(_finish_step.bind(target))
+	step_tween.tween_property(
+		self,
+		"global_position",
+		grid.cell_to_world(grid.get_room_center(next_room)),
+		room_step_duration)
+	step_tween.tween_callback(_finish_move.bind(next_room))
 
 
-func _finish_step(target: Vector2i) -> void:
+func _finish_move(room_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	step_tween = null
-	current_cell = target
-	if grid != null:
-		grid.player_cell = target
+	current_room = room_index
+	current_cell = grid.get_room_center(room_index)
+	global_position = grid.cell_to_world(current_cell)
+	grid.player_cell = current_cell
 	sprite.play("idle_" + facing)
+	is_moving = false
+
+
+func _cancel_step() -> void:
+	if step_tween != null and step_tween.is_valid():
+		step_tween.kill()
+	step_tween = null
 	is_moving = false
 
 
