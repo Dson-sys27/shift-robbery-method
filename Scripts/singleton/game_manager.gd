@@ -40,7 +40,10 @@ const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
 var map_size: int
 var exp_mult: float
 var game_state: GAME_STATE
-var bounty: int
+var bounty: int:
+	set(value):
+		bounty = value
+		bounty_changed.emit(bounty)
 var grid: CasinoGrid = null
 var debug_day: int = 0
 var spawned_props: Array[Node2D] = []
@@ -51,6 +54,8 @@ var _turn_token: int = 0
 
 ## Emitted whenever the active turn changes (player, NPCs or rebuilding).
 signal turn_changed(phase: int)
+## Emitted whenever the prototype score changes.
+signal bounty_changed(value: int)
 
 
 func _ready() -> void:
@@ -83,6 +88,10 @@ func _input(event: InputEvent) -> void:
 	# Shift ends the player's turn early (Mayús used to fire the slot machines).
 	if key_event.is_action_pressed("shift_interact"):
 		end_player_turn()
+		return
+	# E activates the closest prop in the player's room (slot machine, refill).
+	if key_event.is_action_pressed("e_interact"):
+		_interact_with_room_prop()
 
 
 func check_if_loaded() -> void:
@@ -165,8 +174,35 @@ func end_player_turn() -> void:
 	if turn_phase != TurnPhase.PLAYER:
 		return
 	turn_phase = TurnPhase.BUSY
+	print("[Turn] Player turn ended.")
 	turn_changed.emit(turn_phase)
 	_run_npc_turns()
+
+
+## E uses the closest interactive prop sharing the player's room, so two props in
+## the same room never fire at once.
+func _interact_with_room_prop() -> void:
+	if not is_player_turn():
+		return
+	var player_node := get_tree().get_first_node_in_group("player") as Node2D
+	if player_node == null:
+		return
+	var closest: Node2D = null
+	var closest_distance := INF
+	for node in get_tree().get_nodes_in_group("interactive"):
+		var prop := node as Node2D
+		if prop == null or not is_instance_valid(prop):
+			continue
+		if not prop.has_method("interact") or not prop.has_method("player_in_range"):
+			continue
+		if not bool(prop.call("player_in_range")):
+			continue
+		var distance := player_node.global_position.distance_squared_to(prop.global_position)
+		if distance < closest_distance:
+			closest_distance = distance
+			closest = prop
+	if closest != null:
+		closest.call("interact")
 
 
 ## Every NPC takes one turn with the same room-step budget as the player.
@@ -180,8 +216,10 @@ func _run_npc_turns() -> void:
 			continue
 		if npc.has_method("take_turn"):
 			await npc.call("take_turn", MOVES_PER_TURN)
+			print("[Turn] NPC turn ended: %s." % npc.name)
 	if token != _turn_token:
 		return
+	print("[Turn] NPC phase ended. Player turn started.")
 	start_player_turn()
 
 
@@ -228,6 +266,7 @@ func _spawn_slot_machines(day_seed: int) -> void:
 
 
 ## One refill table per a few rooms, random but always on a lower floor corner.
+## A room never gets more than one table.
 func _spawn_refill_tables(day_seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x85EBCA6B
@@ -235,9 +274,13 @@ func _spawn_refill_tables(day_seed: int) -> void:
 	var rooms := grid.get_rooms()
 	_shuffle(rooms, rng)
 	var placed := 0
+	var rooms_with_table: Dictionary = {}
 	for room in rooms:
 		if placed >= target:
 			break
+		var room_index := grid.room_at_cell(room.position)
+		if room_index < 0 or rooms_with_table.has(room_index):
+			continue
 		if _contains(room, grid.entrance) or _contains(room, grid.exit):
 			continue
 		var corners: Array[Vector2i] = [
@@ -252,6 +295,7 @@ func _spawn_refill_tables(day_seed: int) -> void:
 				grid.set_prop(cell, false)
 				continue
 			_spawn_refill_cell(cell)
+			rooms_with_table[room_index] = true
 			placed += 1
 			break
 

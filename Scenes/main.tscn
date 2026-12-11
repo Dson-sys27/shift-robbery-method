@@ -2,6 +2,7 @@
 
 [ext_resource type="PackedScene" uid="uid://gx853jvc84lw" path="res://Scenes/scenario/casino.tscn" id="1_bo1nx"]
 [ext_resource type="PackedScene" uid="uid://kwwmtnrs23lq" path="res://Scenes/player/player.tscn" id="2_8gbba"]
+[ext_resource type="PackedScene" path="res://Scenes/ui/hud.tscn" id="3_hud"]
 
 [node name="Main" type="Node2D" unique_id=1017417955]
 y_sort_enabled = true
@@ -15,3 +16,5 @@ position = Vector2(163, 102)
 
 [node name="LevelCamera" type="Camera2D" parent="."]
 position_smoothing_enabled = false
+
+[node name="Hud" parent="." instance=ExtResource("3_hud")]
