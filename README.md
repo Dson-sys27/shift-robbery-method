@@ -1,0 +1,6 @@
+CONTROLES:
+
+-INICIAR JUEGO : Irse a la escena main y pulsar F6
+-SIMULAR SIGUIENTE NIVEL : Pulsar F1
+-CAMBIO TURNO : Shift
+-USAR MÁQUINA TRAGAPERRAS : Pulsar E
