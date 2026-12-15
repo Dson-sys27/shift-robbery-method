@@ -15,7 +15,7 @@ Los responsables aún no están asignados; el equipo los rellenará.
 |---|---|---|---|
 | 1 | **Flujo de partida, Invest y objetos** | — | `Scripts/core/`, `Scripts/items/`, `Resources/items/`, `Scenes/phases/invest*` |
 | 2 | **Cuadrícula, turnos y jugador** | — | `Scripts/grid/`, `Scripts/turns/`, `Scripts/player/`, `Scenes/player/`, `Scenes/phases/heist*` |
-| 3 | **Guardias y seguridad** | — | `Scripts/security/`, `Scenes/security/` (guardias, cámaras, láseres) |
+| 3 | **Guardias y seguridad** | Daniel | `Scripts/security/`, `Scenes/security/` (guardias, cámaras, láseres) |
 | 4 | **Generación de niveles y salas** | — | `Scripts/level/`, `Scenes/rooms/<localización>/`, `Resources/tilesets/` |
 | 5 | **Fase Search, HUD y menús** | — | `Scripts/ui/`, `Scenes/ui/`, `Scenes/phases/search*`, `Scenes/phases/menu*`, `Localization/` |
 | 6 | **Arte y audio** | — | `Textures/`, `Audio/`, tabla de licencias de `AGENTS.md` |
@@ -121,4 +121,24 @@ Cuando tu trabajo necesite un cambio en otro bloque, añade una fila aquí en ve
 | David | Bloque 5 | HUD provisional `SCORE: <puntos>` en `Scripts/ui/hud.gd` y `Scenes/ui/hud.tscn` (fuente Micro 5, señal `bounty_changed`); sustituirlo por el HUD real del Heist (turno, botín, objetos, P60) y compartir la fuente | Enviado |
 | David | Bloque 2/3/4 | E activa solo el prop interactivo más cercano de la sala (GameManager) y la mesa de recarga consume el turno entero; encajarlo con el `TurnManager` y las acciones del Heist (S26, S27) | Enviado |
 | David | Bloque 1 | El récord (mayor dinero alcanzado) se calcula en el menú provisional con `RunManager.money_changed` y `HighScore`; el guardado real (12.4 / P93) debe asumir el récord y la partida guardada | Enviado |
+| Daniel (Bloque 3) | David | Para tener el hito jugable he tocado tu prototipo: `stalker.gd` (captura, `check_player()` tras cada paso, búsqueda al perder de vista, RNG por NPC), `game_manager.gd` (`notify_player_moved()`, `_on_player_captured()`, semilla por NPC) y `player.gd` (avisa tras cada paso). Revísalo; el guardia real irá en `Scripts/security/` (S28–S30) | Enviado |
+| Daniel (Bloque 3) | Bloque 5 | `SecurityOverlay` dibuja provisionalmente el indicador de turno (centro arriba) y `ERRORS: n (peso)` bajo el `SCORE`; pasarlos al HUD real del Heist (P60) cuando exista (S31) | Enviado |
+| Daniel (Bloque 3) | Bloque 6 | El jugador y los guardias usan el mismo sprite (Adam); hace falta un sprite de guardia distinto en 4 direcciones. Mientras tanto el overlay pone un anillo verde bajo el jugador (S31) | Enviado |
 | David | Bloque 5 | El menú provisional muestra el récord desde `user://high_score.cfg`; llevarlo al menú real cuando exista | Enviado |
+
+## 6. Limpieza pendiente (no borrar sin su dueño)
+
+Cosas que hoy **no usa nada** del proyecto. No se han borrado para no perder trabajo de nadie: su dueño decide
+si se borran, se mueven o se van a usar. Al resolver una, márcala como hecha o quita la fila.
+
+| Qué | Por qué parece sin uso | Subido por | Propuesta | Estado |
+|---|---|---|---|---|
+| `Scenes/casino.tscn` | Escena antigua; `main.tscn` usa `Scenes/scenario/casino.tscn` | Daniel, David | Borrar si nadie la necesita | Pendiente |
+| `Resources/museo_tileset.tres` | Solo lo usa `Scenes/casino.tscn` | Daniel, David | Borrar junto con la escena anterior, o guardarlo para el Museo (Bloque 4/6) | Pendiente |
+| `Textures/Interiors/` (Modern Interiors) | Solo lo usa `museo_tileset.tres`; licencia **solo no comercial** | Daniel | Quitarlo si se borra el tileset (Bloque 6) | Pendiente |
+| `Textures/Characters/Alex_*`, `Amelia_*`, `Bob_*` | Ninguna escena los usa (solo `Adam`) | Daniel | Borrarlos o usarlos como sprites provisionales de guardia (Bloque 6) | Pendiente |
+| `GameManager`: estados `improvising` y `end_match`, `next_stage()`, `exp_mult` / `get_new_exp_mult()` | Nadie los lee ni los llama | David | Quitar al fusionar `GameManager` con `RunManager` | Pendiente |
+| `GameManager.map_size` | Duplicado de `TerrainGenerator.map_size` | David | Dejar una sola fuente | Pendiente |
+| `StalkerNpc.set_spawn_cell()`, `player.set_cell()` | Funciones "de compatibilidad" sin llamadas | David | Quitar cuando el guardia real sustituya al prototipo | Pendiente |
+| `InteractivePref`: `collision_state`, `S_M_STATE`, `trigger_area`, `sprites` y las señales del `Area2D` | Desde que el alcance va por salas (`player_in_range()`) no se usan | David | Quitar y quitar el `Area2D` de `slot_machine.tscn` y `refill_table.tscn` | Pendiente |
+| `print()` sueltos (14), p. ej. `print(str(GameManager.bounty))` en `slot_machine.gd` | Mensajes de depuración | Varios | Ponerlos detrás de una constante de depuración o `print_verbose()` | Pendiente |

@@ -23,14 +23,6 @@ func _ready() -> void:
 	call_deferred("refresh_grid_cell")
 
 
-func _input(event: InputEvent) -> void:
-	pass
-
-
-func _process(delta: float) -> void:
-	pass
-
-
 ## Updates this prop's blocked cell after the prototype places actors.
 func refresh_grid_cell() -> void:
 	var grid: CasinoGrid = GameManager.grid
