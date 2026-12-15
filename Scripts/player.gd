@@ -105,6 +105,7 @@ func _finish_move(room_index: int) -> void:
 	sprite.play("idle_" + facing)
 	is_moving = false
 	moves_left = maxi(moves_left - 1, 0)
+	GameManager.notify_player_moved()
 	if moves_left == 0:
 		GameManager.end_player_turn()
 

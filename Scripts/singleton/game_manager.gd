@@ -35,6 +35,9 @@ enum TurnPhase {
 const SLOT_MACHINE : PackedScene = preload("res://Scenes/prefabs/animated/slot_machine.tscn")
 const REFILL_TABLE : PackedScene = preload("res://Scenes/prefabs/animated/refill_table.tscn")
 const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
+const SECURITY_OVERLAY : PackedScene = preload("res://Scenes/security/security_overlay.tscn")
+## Seconds the capture is shown before the Game Over screen (S31).
+const CAPTURE_PAUSE: float = 1.5
 
 # Variables
 var map_size: int
@@ -51,11 +54,15 @@ var spawned_npcs: Array[Node2D] = []
 var turn_phase: TurnPhase = TurnPhase.BUSY
 var level_camera: Camera2D = null
 var _turn_token: int = 0
+var _capture_pending: bool = false
 
 ## Emitted whenever the active turn changes (player, NPCs or rebuilding).
 signal turn_changed(phase: int)
 ## Emitted whenever the prototype score changes.
 signal bounty_changed(value: int)
+## Relayed from the NPCs so the security overlay can react (S31).
+signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
+signal player_captured(npc: Node2D)
 
 
 func _ready() -> void:
@@ -79,6 +86,9 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	# Nothing reacts while the capture is being shown.
+	if _capture_pending:
 		return
 	var key_event := event as InputEventKey
 	# The prototype stays in `starting` after setup, so F1 works while it is loaded.
@@ -120,8 +130,10 @@ func get_new_exp_mult() -> float:
 ## Rebuilds the whole prototype for [param day]: grid, walls, props and actors.
 func initialize_for_day(day: int) -> void:
 	_turn_token += 1
+	_capture_pending = false
 	turn_phase = TurnPhase.BUSY
 	_clear_spawned_props()
+	_ensure_security_overlay()
 	var run_seed := RunManager.run_seed
 	if run_seed == 0:
 		run_seed = randi()
@@ -177,6 +189,47 @@ func end_player_turn() -> void:
 	print("[Turn] Player turn ended.")
 	turn_changed.emit(turn_phase)
 	_run_npc_turns()
+
+
+## Lets every NPC look again after a player step (S29): walking into an NPC's
+## room gets the player spotted at once.
+func notify_player_moved() -> void:
+	for node in get_tree().get_nodes_in_group("npc"):
+		if is_instance_valid(node) and node.has_method("check_player"):
+			node.call("check_player")
+
+
+## True while a capture is shown, just before the Game Over screen.
+func is_capture_pending() -> bool:
+	return _capture_pending
+
+
+## An NPC caught the player: stop the turn loop, show the capture for a moment
+## and lose the run (S4, S28, S31).
+func _on_player_captured(npc: Node2D) -> void:
+	if _capture_pending:
+		return
+	_capture_pending = true
+	_turn_token += 1
+	turn_phase = TurnPhase.BUSY
+	turn_changed.emit(turn_phase)
+	player_captured.emit(npc)
+	var token := _turn_token
+	await get_tree().create_timer(CAPTURE_PAUSE).timeout
+	if token != _turn_token or not _capture_pending:
+		return
+	_capture_pending = false
+	RunManager.fail_run()
+
+
+## Adds the security feedback layer to the level once (Scenes/security/).
+func _ensure_security_overlay() -> void:
+	var scene := get_tree().current_scene
+	if scene == null or get_tree().get_first_node_in_group("security_overlay") != null:
+		return
+	var overlay := SECURITY_OVERLAY.instantiate()
+	overlay.add_to_group("security_overlay")
+	scene.add_child(overlay)
 
 
 ## E uses the closest interactive prop sharing the player's room, so two props in
@@ -309,7 +362,8 @@ func _spawn_npcs(day_seed: int) -> void:
 	rng.seed = day_seed ^ 0x1B873593
 	var count := maxi(1, roundi(float(grid.room_count()) / float(NPC_ROOMS_PER_NPC)))
 	var rooms := _pick_npc_rooms(rng, count)
-	for room_index in rooms:
+	for npc_index in range(rooms.size()):
+		var room_index := rooms[npc_index]
 		var npc := STALKER_NPC.instantiate() as Node2D
 		if npc == null:
 			continue
@@ -317,6 +371,12 @@ func _spawn_npcs(day_seed: int) -> void:
 		# Share the y-sorting level with the player and the props.
 		npc.z_index = 0
 		npc.add_to_group("npc")
+		if npc.has_method("set_rng_seed"):
+			npc.call("set_rng_seed", day_seed ^ (0x27D4EB2F * (npc_index + 1)))
+		if npc.has_signal("player_captured"):
+			npc.connect("player_captured", _on_player_captured)
+		if npc.has_signal("player_spotted"):
+			npc.connect("player_spotted", player_spotted.emit)
 		if npc.has_method("set_spawn_room"):
 			npc.call("set_spawn_room", room_index)
 		spawned_npcs.append(npc)

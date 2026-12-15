@@ -1,8 +1,17 @@
+class_name StalkerNpc
 extends CharacterBody2D
 ## Turn-based NPC: on its turn it spots the player, investigates prop alerts or
 ## patrols near its spawn room, then walks up to a few rooms towards its target.
 ## Movement is room based, like the player: one room per step, snapping to the
 ## center (GDD 5.8, P77).
+## Security rules (S28-S30): vision is checked after every step of the player
+## and of each NPC; an NPC that was already chasing captures the player when it
+## ends a step in the player's room or starts its turn there.
+
+## Emitted when this NPC catches the player (GameManager ends the run).
+signal player_captured(npc: Node2D)
+## Emitted when this NPC spots the player and logs an error (SecurityOverlay).
+signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
 
 enum AIState { PATROL, INVESTIGATE, CHASE }
 
@@ -21,6 +30,13 @@ var sighting_registered := false
 var facing := "down"
 var step_tween: Tween = null
 var _connected_props: Dictionary = {}
+## True while this NPC is taking its turn (the overlay highlights it).
+var is_acting := false
+## Per-NPC generator seeded from the day seed, so patrols are reproducible.
+var _rng := RandomNumberGenerator.new()
+var _leaving := false
+## Emitted when the current room step ends or is cut short by leaving the tree.
+signal _step_finished
 
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
 
@@ -32,6 +48,19 @@ func _ready() -> void:
 	add_to_group("npc")
 	call_deferred("refresh_alert_connections")
 	sprite.play("idle_" + facing)
+
+
+func _exit_tree() -> void:
+	# A day rebuild can free the NPC mid-step; release the awaiting turn.
+	_leaving = true
+	if step_tween != null:
+		_cancel_step()
+		_step_finished.emit()
+
+
+## Seeds the patrol choices; GameManager derives it from the day seed.
+func set_rng_seed(value: int) -> void:
+	_rng.seed = value
 
 
 ## Places the NPC on the center of its spawn room after the grid is generated.
@@ -74,12 +103,21 @@ func refresh_alert_connections() -> void:
 
 ## Runs one NPC turn: observe, choose a route and walk up to [param max_steps].
 func take_turn(max_steps: int = 3) -> void:
-	if GameManager.grid == null or current_room < 0:
+	is_acting = true
+	await _run_turn(max_steps)
+	is_acting = false
+
+
+func _run_turn(max_steps: int) -> void:
+	if GameManager.grid == null or current_room < 0 or _leaving:
 		return
-	_update_awareness()
+	check_player()
+	if _is_capturing():
+		_capture()
+		return
 	_choose_target()
 	var steps := 0
-	while steps < max_steps and is_inside_tree():
+	while steps < max_steps and not _leaving:
 		if room_path.is_empty():
 			break
 		var grid: CasinoGrid = GameManager.grid
@@ -90,29 +128,55 @@ func take_turn(max_steps: int = 3) -> void:
 			room_path.clear()
 			break
 		room_path.remove_at(0)
+		var was_chasing := state == AIState.CHASE
 		await _step_to(next_room)
+		if _leaving:
+			return
 		steps += 1
-	if not is_inside_tree():
-		return
+		check_player()
+		if was_chasing and _is_capturing():
+			_capture()
+			return
 	_finish_turn()
 
 
-## Updates the AI state from what the NPC can see at the start of its turn.
-func _update_awareness() -> void:
+## Updates the AI state from what the NPC can see right now. Called at the start
+## of its turn, after each of its steps and after each player step (S29).
+func check_player() -> void:
 	var grid: CasinoGrid = GameManager.grid
+	if grid == null or current_room < 0 or _leaving:
+		return
 	var player_cell := grid.player_cell
-	if player_cell != Vector2i(-1, -1) and _can_see(current_cell, player_cell):
+	if player_cell == Vector2i(-1, -1):
+		return
+	var player_room := grid.room_at_cell(player_cell)
+	if _can_see(current_cell, player_cell):
 		if not sighting_registered:
 			_register_sighting(_manhattan(current_cell, player_cell))
 			sighting_registered = true
 		state = AIState.CHASE
-		_set_target_room(grid.room_at_cell(player_cell))
+		_set_target_room(player_room)
 	elif state == AIState.CHASE:
-		# Lost the player: go back to patrolling from here.
+		# Lost sight: search the room the player was last seen heading to (S30).
 		sighting_registered = false
-		state = AIState.PATROL
+		state = AIState.INVESTIGATE
 		target_room = -1
-		room_path.clear()
+		_set_target_room(player_room)
+
+
+## True when this NPC is chasing and shares the player's room.
+func _is_capturing() -> bool:
+	var grid: CasinoGrid = GameManager.grid
+	if grid == null or state != AIState.CHASE:
+		return false
+	return grid.room_at_cell(grid.player_cell) == current_room
+
+
+func _capture() -> void:
+	# TODO: P78 - S28: capture rule is not confirmed by the team.
+	print("[Security] Player captured by %s." % name)
+	room_path.clear()
+	player_captured.emit(self)
 
 
 ## Picks a target for this turn when the NPC has no route left.
@@ -132,7 +196,7 @@ func _choose_target() -> void:
 	var candidates := _rooms_within(grid, spawn_room, patrol_radius_rooms)
 	if candidates.is_empty():
 		return
-	var pick: int = candidates[randi_range(0, candidates.size() - 1)]
+	var pick: int = candidates[_rng.randi_range(0, candidates.size() - 1)]
 	if pick == current_room:
 		return
 	_set_target_room(pick)
@@ -201,17 +265,19 @@ func _can_see(from: Vector2i, to: Vector2i) -> bool:
 
 
 func _register_sighting(distance: int) -> void:
-	var id := StringName("spotted_d4plus")
-	var weight := 0.0
-	if distance <= 1:
-		id = StringName("spotted_d1")
-		weight = 1.0
-	elif distance <= 3:
+	if distance > 3:
+		# Warning only (S10): no zero-weight entry in the run log.
+		if debug_path:
+			print("Sighting warning at %d cells" % distance)
+		return
+	var id := StringName("spotted_d1")
+	var weight := 1.0
+	if distance > 1:
 		id = StringName("spotted_d2_3")
 		weight = 0.4
 	RunManager.run_log.add_error(id, weight)
-	if debug_path:
-		print("Sighting %s at %d cells" % [id, distance])
+	player_spotted.emit(self, id, weight)
+	print("[Security] %s spotted the player (%s)." % [name, id])
 	# TODO: P77/P78/P95 - S9/S10: error weight and capture rules are not confirmed.
 
 
@@ -226,9 +292,10 @@ func _step_to(next_room: int) -> void:
 	step_tween = create_tween()
 	step_tween.tween_property(
 		self, "global_position", grid.cell_to_world(next_cell), room_step_duration)
-	await step_tween.finished
+	step_tween.finished.connect(func() -> void: _step_finished.emit())
+	await _step_finished
 	step_tween = null
-	if not is_inside_tree():
+	if _leaving:
 		return
 	current_room = next_room
 	current_cell = next_cell
