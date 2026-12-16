@@ -14,7 +14,6 @@ z_index = 0
 y_sort_enabled = true
 position = Vector2(163, 102)
 
-[node name="LevelCamera" type="Camera2D" parent="."]
-position_smoothing_enabled = false
+[node name="LevelCamera" type="Camera2D" parent="." unique_id=47811903]
 
-[node name="Hud" parent="." instance=ExtResource("3_hud")]
+[node name="Hud" parent="." unique_id=1101026942 instance=ExtResource("3_hud")]

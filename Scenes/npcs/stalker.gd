@@ -47,7 +47,7 @@ func _ready() -> void:
 		remove_from_group("player")
 	add_to_group("npc")
 	call_deferred("refresh_alert_connections")
-	sprite.play("idle_" + facing)
+	sprite.play("i_" + facing)
 
 
 func _exit_tree() -> void:
@@ -288,7 +288,7 @@ func _step_to(next_room: int) -> void:
 		return
 	var next_cell := grid.get_room_center(next_room)
 	facing = _direction_name(next_cell - current_cell)
-	sprite.play("walk_" + facing)
+	sprite.play("w_" + facing)
 	step_tween = create_tween()
 	step_tween.tween_property(
 		self, "global_position", grid.cell_to_world(next_cell), room_step_duration)
@@ -300,7 +300,7 @@ func _step_to(next_room: int) -> void:
 	current_room = next_room
 	current_cell = next_cell
 	global_position = grid.cell_to_world(current_cell)
-	sprite.play("idle_" + facing)
+	sprite.play("i_" + facing)
 
 
 func _cancel_step() -> void:
