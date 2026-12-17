@@ -18,10 +18,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -250.0
-offset_top = -160.0
-offset_right = 250.0
-offset_bottom = 160.0
+offset_left = -375.0
+offset_top = -240.0
+offset_right = 375.0
+offset_bottom = 240.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -48,9 +48,9 @@ grow_vertical = 2
 visible = false
 layout_mode = 0
 offset_left = 0.0
-offset_top = 8.0
-offset_right = 500.0
-offset_bottom = 44.0
+offset_top = 12.0
+offset_right = 750.0
+offset_bottom = 66.0
 text = "BLACK MARKET"
 horizontal_alignment = 1
 
@@ -58,11 +58,11 @@ horizontal_alignment = 1
 layout_mode = 0
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -100.0
-offset_top = 62.0
-offset_right = 100.0
-offset_bottom = 90.0
-theme_override_font_sizes/font_size = 18
+offset_left = -150.0
+offset_top = 93.0
+offset_right = 150.0
+offset_bottom = 135.0
+theme_override_font_sizes/font_size = 27
 text = "SCORE: 0"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -77,24 +77,24 @@ grow_vertical = 2
 
 [node name="Carta1" parent="Panel/Contenido/Cartas" unique_id=667151472 instance=ExtResource("4_carta")]
 layout_mode = 0
-offset_left = 60.0
-offset_top = 104.0
-offset_right = 180.0
-offset_bottom = 272.0
+offset_left = 90.0
+offset_top = 156.0
+offset_right = 270.0
+offset_bottom = 408.0
 
 [node name="Carta2" parent="Panel/Contenido/Cartas" unique_id=45282083 instance=ExtResource("4_carta")]
 layout_mode = 0
-offset_left = 188.0
-offset_top = 104.0
-offset_right = 308.0
-offset_bottom = 272.0
+offset_left = 282.0
+offset_top = 156.0
+offset_right = 462.0
+offset_bottom = 408.0
 
 [node name="Carta3" parent="Panel/Contenido/Cartas" unique_id=48652605 instance=ExtResource("4_carta")]
 layout_mode = 0
-offset_left = 316.0
-offset_top = 104.0
-offset_right = 436.0
-offset_bottom = 272.0
+offset_left = 474.0
+offset_top = 156.0
+offset_right = 654.0
+offset_bottom = 408.0
 
 [node name="Cerrar" type="Button" parent="Panel/Contenido" unique_id=293588657]
 layout_mode = 0
@@ -102,10 +102,10 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -60.0
-offset_top = -35.0
-offset_right = 60.0
-offset_bottom = -8.0
+offset_left = -90.0
+offset_top = -53.0
+offset_right = 90.0
+offset_bottom = -12.0
 grow_horizontal = 2
-theme_override_font_sizes/font_size = 10
+theme_override_font_sizes/font_size = 15
 text = "CLOSE"
