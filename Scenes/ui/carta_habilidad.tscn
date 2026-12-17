@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/ui/carta_habilidad.gd" id="1_script"]
+[ext_resource type="FontFile" path="res://Fonts/Micro5-Regular.ttf" id="2_font"]
+
+[node name="CartaHabilidad" type="Button"]
+custom_minimum_size = Vector2(150, 210)
+anchors_preset = 0
+text = ""
+script = ExtResource("1_script")
+font = ExtResource("2_font")
+
+[node name="Contenedor" type="VBoxContainer" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = 6.0
+offset_right = -6.0
+offset_bottom = -6.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 4
+
+[node name="Icono" type="TextureRect" parent="Contenedor"]
+custom_minimum_size = Vector2(60, 84)
+layout_mode = 2
+
+[node name="Nombre" type="Label" parent="Contenedor"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+text = "Perk"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="Descripcion" type="Label" parent="Contenedor"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "Effect"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="Precio" type="Label" parent="Contenedor"]
+layout_mode = 2
+text = "PRICE: 0"
+horizontal_alignment = 1

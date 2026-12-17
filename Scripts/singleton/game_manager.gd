@@ -15,6 +15,8 @@ const PREFERRED_ROOM_SIDE_FOR_MACHINES: int = 7
 const NPC_ROOMS_PER_NPC: int = 5
 const REFILL_ROOMS_PER_TABLE: int = 3
 const MOVES_PER_TURN: int = 3
+## Invest stop every N days, between heists (S32).
+const INVEST_EVERY_DAYS: int = 3
 ## Visible height kept from the old single-board camera (~36 tiles), now
 ## followed smoothly instead of framing the whole map.
 const CAMERA_REFERENCE_SIDE: int = 36
@@ -36,6 +38,7 @@ const SLOT_MACHINE : PackedScene = preload("res://Scenes/prefabs/animated/slot_m
 const REFILL_TABLE : PackedScene = preload("res://Scenes/prefabs/animated/refill_table.tscn")
 const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
 const SECURITY_OVERLAY : PackedScene = preload("res://Scenes/security/security_overlay.tscn")
+const SHOP_UI : PackedScene = preload("res://Scenes/ui/tienda_ui.tscn")
 ## Seconds the capture is shown before the Game Over screen (S31).
 const CAPTURE_PAUSE: float = 1.5
 
@@ -55,6 +58,10 @@ var turn_phase: TurnPhase = TurnPhase.BUSY
 var level_camera: Camera2D = null
 var _turn_token: int = 0
 var _capture_pending: bool = false
+## Perks bought during Invest, activated when the next day starts.
+var _pending_skills: Dictionary = {}
+## Perks active only during the current day (S32).
+var _active_skills: Dictionary = {}
 
 ## Emitted whenever the active turn changes (player, NPCs or rebuilding).
 signal turn_changed(phase: int)
@@ -93,6 +100,8 @@ func _input(event: InputEvent) -> void:
 	var key_event := event as InputEventKey
 	# The prototype stays in `starting` after setup, so F1 works while it is loaded.
 	if key_event.keycode == KEY_F1 and grid != null:
+		if _is_shop_open():
+			return
 		debug_next_day()
 		return
 	# Shift ends the player's turn early (Mayús used to fire the slot machines).
@@ -131,6 +140,9 @@ func get_new_exp_mult() -> float:
 func initialize_for_day(day: int) -> void:
 	_turn_token += 1
 	_capture_pending = false
+	# Bought perks last one day only: promote Invest purchases, then drop the old ones.
+	_active_skills = _pending_skills.duplicate()
+	_pending_skills.clear()
 	turn_phase = TurnPhase.BUSY
 	_clear_spawned_props()
 	_ensure_security_overlay()
@@ -153,12 +165,30 @@ func initialize_for_day(day: int) -> void:
 	call_deferred("_place_actors", day_seed)
 
 
-## Prototype shortcut: F1 advances one day and regenerates everything.
+## Prototype shortcut: F1 advances one day and regenerates everything. Every
+## third heist stops at the black market before the next day starts (S32).
 func debug_next_day() -> void:
-	debug_day = get_current_day() + 1
-	initialize_for_day(debug_day)
+	var next_day := get_current_day() + 1
+	if _is_invest_day(next_day):
+		_open_shop()
+		return
+	_advance_prototype_day(next_day)
+
+
+func _advance_prototype_day(day: int) -> void:
+	debug_day = day
+	initialize_for_day(day)
 	print("Casino prototype: day %d, map %dx%d, rooms %d, npcs %d" % [
 		debug_day, grid.width, grid.height, grid.room_count(), spawned_npcs.size()])
+
+
+func _is_invest_day(day: int) -> bool:
+	return day > 1 and (day - 1) % INVEST_EVERY_DAYS == 0
+
+
+## True when a bought perk is active today.
+func has_skill(id: String) -> bool:
+	return _active_skills.has(id)
 
 
 func next_stage() -> void:
@@ -177,7 +207,8 @@ func start_player_turn() -> void:
 	turn_phase = TurnPhase.PLAYER
 	var player_node := get_tree().get_first_node_in_group("player")
 	if player_node != null and player_node.has_method("begin_turn"):
-		player_node.call("begin_turn", MOVES_PER_TURN)
+		var moves := MOVES_PER_TURN + (1 if has_skill("movimiento_extra") else 0)
+		player_node.call("begin_turn", moves)
 	turn_changed.emit(turn_phase)
 
 
@@ -230,6 +261,56 @@ func _ensure_security_overlay() -> void:
 	var overlay := SECURITY_OVERLAY.instantiate()
 	overlay.add_to_group("security_overlay")
 	scene.add_child(overlay)
+
+
+## Adds the black-market shop to the level once (Scenes/ui/).
+func _ensure_shop() -> CanvasLayer:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	var existing := get_tree().get_first_node_in_group("black_market_shop") as CanvasLayer
+	if existing != null:
+		return existing
+	var shop := SHOP_UI.instantiate() as CanvasLayer
+	if shop == null:
+		return null
+	shop.add_to_group("black_market_shop")
+	scene.add_child(shop)
+	if not shop.is_connected("habilidad_adquirida", Callable(self, "_on_skill_bought")):
+		shop.connect("habilidad_adquirida", Callable(self, "_on_skill_bought"))
+	if not shop.is_connected("tienda_cerrada", Callable(self, "_on_shop_closed")):
+		shop.connect("tienda_cerrada", Callable(self, "_on_shop_closed"))
+	return shop
+
+
+func _is_shop_open() -> bool:
+	var shop := get_tree().get_first_node_in_group("black_market_shop")
+	return shop != null and shop.visible
+
+
+## Pauses the turns and offers three perks from the pool (S32).
+func _open_shop() -> void:
+	var shop := _ensure_shop()
+	if shop == null:
+		_advance_prototype_day(get_current_day() + 1)
+		return
+	turn_phase = TurnPhase.BUSY
+	turn_changed.emit(turn_phase)
+	shop.call("abrir", bounty)
+
+
+## Spends the prototype score and queues the perk for the next day (S32).
+func _on_skill_bought(habilidad: HabilidadData) -> void:
+	if habilidad == null or habilidad.precio > bounty:
+		return
+	bounty -= habilidad.precio
+	_pending_skills[habilidad.id] = true
+	print("[Shop] Bought %s for %d" % [habilidad.id, habilidad.precio])
+
+
+## Closing the shop starts the next day, which activates the bought perks.
+func _on_shop_closed() -> void:
+	_advance_prototype_day(get_current_day() + 1)
 
 
 ## E uses the closest interactive prop sharing the player's room, so two props in

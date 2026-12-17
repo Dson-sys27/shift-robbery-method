@@ -259,7 +259,11 @@ func _finish_turn() -> void:
 
 func _can_see(from: Vector2i, to: Vector2i) -> bool:
 	var grid: CasinoGrid = GameManager.grid
-	if _manhattan(from, to) > vision_radius_cells:
+	var radius := vision_radius_cells
+	# "Paso silencioso" shortens guard sight for one day (S32).
+	if GameManager.has_skill("paso_silencioso"):
+		radius = maxi(radius - 1, 0)
+	if _manhattan(from, to) > radius:
 		return false
 	return grid.has_line_of_sight(from, to)
 
