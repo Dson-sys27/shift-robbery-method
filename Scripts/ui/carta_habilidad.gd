@@ -16,7 +16,7 @@ var datos: HabilidadData = null
 
 
 func _ready() -> void:
-	# The 30x42 perk art fills the whole 180x252 button (6x pixel scale).
+	# The 30x42 perk art fills the whole 360x504 button (12x pixel scale).
 	icono.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icono.stretch_mode = TextureRect.STRETCH_SCALE
 	if font != null:
@@ -34,7 +34,7 @@ func configurar(datos: HabilidadData, dinero_jugador: int) -> void:
 	icono.texture = datos.icono
 	nombre.text = datos.nombre
 	descripcion.text = datos.descripcion
-	precio.text = "PRICE: %d" % datos.precio
+	precio.text = "$%d" % datos.precio
 	disabled = dinero_jugador < datos.precio
 	precio.modulate = Color.WHITE if not disabled else Color(0.65, 0.65, 0.65)
 
