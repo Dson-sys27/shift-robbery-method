@@ -26,6 +26,8 @@ const DEFAULT_POOL := [
 
 var _dinero_actual: int = 0
 var _pool_visita: Array[HabilidadData] = []
+## Other UI layers hidden while buying, restored when the shop closes.
+var _hidden_ui: Array[Node] = []
 
 
 func _ready() -> void:
@@ -38,7 +40,6 @@ func _ready() -> void:
 	if font != null:
 		for control: Control in [dinero_label, cerrar_button]:
 			control.add_theme_font_override("font", font)
-			control.add_theme_font_size_override("font_size", 18)
 	cartas.append($Panel/Contenido/Cartas/Carta1 as CartaHabilidad)
 	cartas.append($Panel/Contenido/Cartas/Carta2 as CartaHabilidad)
 	cartas.append($Panel/Contenido/Cartas/Carta3 as CartaHabilidad)
@@ -53,6 +54,7 @@ func _ready() -> void:
 ## Opens a new shop visit: the pool of this visit starts from the full config.
 func abrir(dinero_actual: int) -> void:
 	_pool_visita = pool_habilidades.duplicate()
+	_hide_other_ui()
 	visible = true
 	refrescar_tienda(dinero_actual)
 
@@ -60,7 +62,7 @@ func abrir(dinero_actual: int) -> void:
 ## Copies and shuffles the remaining pool, then fills the three cards.
 func refrescar_tienda(dinero_actual: int) -> void:
 	_dinero_actual = dinero_actual
-	dinero_label.text = "BOUNTY: %d" % dinero_actual
+	dinero_label.text = "BOUNTY: $%d" % dinero_actual
 	var candidatas := _pool_visita.duplicate()
 	candidatas.shuffle()
 	for i in range(cartas.size()):
@@ -73,10 +75,51 @@ func refrescar_tienda(dinero_actual: int) -> void:
 			carta.visible = false
 
 
-## Hides the shop and lets the caller resume the phase/turn.
+## Hides the shop, restores the gameplay UI and lets the caller resume the turn.
 func cerrar() -> void:
 	visible = false
+	_restore_other_ui()
 	tienda_cerrada.emit()
+
+
+## Only the shop UI is visible while buying (HUD, overlay, etc. are hidden).
+func _hide_other_ui() -> void:
+	_hidden_ui.clear()
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var stack: Array[Node] = [scene]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if _is_inside_shop(node):
+			continue
+		for child in node.get_children():
+			stack.append(child)
+		if node is CanvasLayer or node is Control:
+			if node.visible:
+				_hidden_ui.append(node)
+				node.visible = false
+	# The security overlay is drawn by a Node2D, so it needs its own group.
+	for node in get_tree().get_nodes_in_group("security_overlay"):
+		if node is CanvasItem and node.visible and not _is_inside_shop(node) and not _hidden_ui.has(node):
+			_hidden_ui.append(node)
+			node.visible = false
+
+
+func _is_inside_shop(node: Node) -> bool:
+	var current: Node = node
+	while current != null:
+		if current == self:
+			return true
+		current = current.get_parent()
+	return false
+
+
+func _restore_other_ui() -> void:
+	for node in _hidden_ui:
+		if is_instance_valid(node):
+			node.visible = true
+	_hidden_ui.clear()
 
 
 func _on_habilidad_comprada(habilidad: HabilidadData) -> void:
