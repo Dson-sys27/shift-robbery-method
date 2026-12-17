@@ -29,6 +29,7 @@ window/stretch/aspect="expand"
 [file_customization]
 
 folder_colors={
+"res://Fonts/": "pink",
 "res://Scenes/": "blue",
 "res://Scripts/": "yellow",
 "res://Sounds/": "pink",

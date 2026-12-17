@@ -187,12 +187,9 @@ sprite_frames = SubResource("SpriteFrames_6pmnr")
 animation = &"winner"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=955518]
-y_sort_enabled = true
-position = Vector2(0, 0)
 shape = SubResource("RectangleShape2D_6pmnr")
 
 [node name="Area2D" type="Area2D" parent="." unique_id=1714081507]
-position = Vector2(0, 0)
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D" unique_id=972203881]
 z_index = 2

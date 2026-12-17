@@ -46,10 +46,19 @@ const CAPTURE_PAUSE: float = 1.5
 var map_size: int
 var exp_mult: float
 var game_state: GAME_STATE
+## Money earned in the current level (HUD SCORE); resets every day (S33).
 var bounty: int:
 	set(value):
+		var gained := maxi(value - bounty, 0)
 		bounty = value
+		if gained > 0:
+			total_bounty += gained
 		bounty_changed.emit(bounty)
+## Accumulated money of the whole streak; this is what the shop spends (S33).
+var total_bounty: int:
+	set(value):
+		total_bounty = value
+		total_bounty_changed.emit(total_bounty)
 var grid: CasinoGrid = null
 var debug_day: int = 0
 var spawned_props: Array[Node2D] = []
@@ -67,6 +76,8 @@ var _active_skills: Dictionary = {}
 signal turn_changed(phase: int)
 ## Emitted whenever the prototype score changes.
 signal bounty_changed(value: int)
+## Emitted whenever the run's accumulated money changes (shop, S33).
+signal total_bounty_changed(value: int)
 ## Relayed from the NPCs so the security overlay can react (S31).
 signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
 signal player_captured(npc: Node2D)
