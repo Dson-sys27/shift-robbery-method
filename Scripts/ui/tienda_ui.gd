@@ -60,7 +60,7 @@ func abrir(dinero_actual: int) -> void:
 ## Copies and shuffles the remaining pool, then fills the three cards.
 func refrescar_tienda(dinero_actual: int) -> void:
 	_dinero_actual = dinero_actual
-	dinero_label.text = "SCORE: %d" % dinero_actual
+	dinero_label.text = "BOUNTY: %d" % dinero_actual
 	var candidatas := _pool_visita.duplicate()
 	candidatas.shuffle()
 	for i in range(cartas.size()):
