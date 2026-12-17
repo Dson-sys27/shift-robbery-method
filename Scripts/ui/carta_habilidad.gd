@@ -16,7 +16,7 @@ var datos: HabilidadData = null
 
 
 func _ready() -> void:
-	# The 30x42 perk art fills the whole 270x378 button (9x pixel scale).
+	# The 30x42 perk art fills the whole button at the shop's current scale.
 	icono.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icono.stretch_mode = TextureRect.STRETCH_SCALE
 	if font != null:
