@@ -15,4 +15,4 @@ offset_bottom = 48.0
 
 [node name="ScoreLabel" type="Label" parent="MarginContainer"]
 layout_mode = 2
-text = "SCORE: 0"
+text = "SCORE: $0"

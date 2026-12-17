@@ -23,4 +23,4 @@ func _on_bounty_changed(value: int) -> void:
 
 
 func _refresh(value: int) -> void:
-	score_label.text = "SCORE: %d" % value
+	score_label.text = "SCORE: $%d" % value
