@@ -1,74 +1,111 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bls1nglobq1cd"]
 
-[ext_resource type="Script" path="res://Scripts/ui/tienda_ui.gd" id="1_script"]
-[ext_resource type="Texture2D" path="res://Textures/UI/black_market/b_m.png" id="2_fondo"]
-[ext_resource type="FontFile" path="res://Fonts/Micro5-Regular.ttf" id="3_font"]
+[ext_resource type="Script" uid="uid://fl3thx0rcdq" path="res://Scripts/ui/tienda_ui.gd" id="1_script"]
+[ext_resource type="Texture2D" uid="uid://cbnpiffao41jk" path="res://Textures/UI/black_market/b_m.png" id="2_fondo"]
+[ext_resource type="FontFile" uid="uid://bq4c7dbwnjkbt" path="res://Fonts/Micro5-Regular.ttf" id="3_font"]
 [ext_resource type="PackedScene" path="res://Scenes/ui/carta_habilidad.tscn" id="4_carta"]
 
-[node name="TiendaUI" type="CanvasLayer"]
+[node name="TiendaUI" type="CanvasLayer" unique_id=490553721]
 visible = false
 script = ExtResource("1_script")
 fondo = ExtResource("2_fondo")
 font = ExtResource("3_font")
 
-[node name="Panel" type="Control" parent="."]
+[node name="Panel" type="Control" parent="." unique_id=373395730]
+layout_mode = 3
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -250.0
-offset_top = -165.0
+offset_top = -160.0
 offset_right = 250.0
-offset_bottom = 165.0
+offset_bottom = 160.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 0
 
-[node name="Fondo" type="TextureRect" parent="Panel"]
-anchors_preset = 15
+[node name="Fondo" type="TextureRect" parent="Panel" unique_id=1357391998]
+layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
 texture = ExtResource("2_fondo")
 
-[node name="Contenido" type="VBoxContainer" parent="Panel"]
+[node name="Contenido" type="Control" parent="Panel" unique_id=1910700692]
+layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = 10.0
-offset_right = -12.0
-offset_bottom = -10.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 6
 
-[node name="Titulo" type="Label" parent="Panel/Contenido"]
-layout_mode = 2
+[node name="Titulo" type="Label" parent="Panel/Contenido" unique_id=307723424]
+visible = false
+layout_mode = 0
+offset_left = 0.0
+offset_top = 8.0
+offset_right = 500.0
+offset_bottom = 44.0
 text = "BLACK MARKET"
 horizontal_alignment = 1
 
-[node name="Dinero" type="Label" parent="Panel/Contenido"]
-layout_mode = 2
+[node name="Dinero" type="Label" parent="Panel/Contenido" unique_id=546497482]
+layout_mode = 0
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -100.0
+offset_top = 62.0
+offset_right = 100.0
+offset_bottom = 90.0
+theme_override_font_sizes/font_size = 18
 text = "SCORE: 0"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="Cartas" type="HBoxContainer" parent="Panel/Contenido"]
-custom_minimum_size = Vector2(0, 220)
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 10
+[node name="Cartas" type="Control" parent="Panel/Contenido" unique_id=428000255]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 
-[node name="Carta1" parent="Panel/Contenido/Cartas" instance=ExtResource("4_carta")]
+[node name="Carta1" parent="Panel/Contenido/Cartas" unique_id=667151472 instance=ExtResource("4_carta")]
+layout_mode = 0
+offset_left = 60.0
+offset_top = 104.0
+offset_right = 180.0
+offset_bottom = 272.0
 
-[node name="Carta2" parent="Panel/Contenido/Cartas" instance=ExtResource("4_carta")]
+[node name="Carta2" parent="Panel/Contenido/Cartas" unique_id=45282083 instance=ExtResource("4_carta")]
+layout_mode = 0
+offset_left = 188.0
+offset_top = 104.0
+offset_right = 308.0
+offset_bottom = 272.0
 
-[node name="Carta3" parent="Panel/Contenido/Cartas" instance=ExtResource("4_carta")]
+[node name="Carta3" parent="Panel/Contenido/Cartas" unique_id=48652605 instance=ExtResource("4_carta")]
+layout_mode = 0
+offset_left = 316.0
+offset_top = 104.0
+offset_right = 436.0
+offset_bottom = 272.0
 
-[node name="Cerrar" type="Button" parent="Panel/Contenido"]
-custom_minimum_size = Vector2(0, 34)
-layout_mode = 2
+[node name="Cerrar" type="Button" parent="Panel/Contenido" unique_id=293588657]
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -60.0
+offset_top = -35.0
+offset_right = 60.0
+offset_bottom = -8.0
+grow_horizontal = 2
+theme_override_font_sizes/font_size = 10
 text = "CLOSE"

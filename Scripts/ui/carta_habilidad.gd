@@ -16,12 +16,12 @@ var datos: HabilidadData = null
 
 
 func _ready() -> void:
+	# The 30x42 perk art fills the whole 120x168 button (4x pixel scale).
 	icono.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icono.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icono.stretch_mode = TextureRect.STRETCH_SCALE
 	if font != null:
 		for label: Label in [nombre, descripcion, precio]:
 			label.add_theme_font_override("font", font)
-			label.add_theme_font_size_override("font_size", 16)
 	pressed.connect(_on_pressed)
 
 

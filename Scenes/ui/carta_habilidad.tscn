@@ -4,43 +4,62 @@
 [ext_resource type="FontFile" path="res://Fonts/Micro5-Regular.ttf" id="2_font"]
 
 [node name="CartaHabilidad" type="Button"]
-custom_minimum_size = Vector2(150, 210)
+custom_minimum_size = Vector2(120, 168)
 anchors_preset = 0
+flat = true
 text = ""
 script = ExtResource("1_script")
 font = ExtResource("2_font")
 
-[node name="Contenedor" type="VBoxContainer" parent="."]
+[node name="Contenedor" type="Control" parent="."]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 6.0
-offset_top = 6.0
-offset_right = -6.0
-offset_bottom = -6.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 4
+mouse_filter = 2
 
 [node name="Icono" type="TextureRect" parent="Contenedor"]
-custom_minimum_size = Vector2(60, 84)
-layout_mode = 2
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
 
 [node name="Nombre" type="Label" parent="Contenedor"]
-custom_minimum_size = Vector2(0, 24)
-layout_mode = 2
+offset_left = 22.0
+offset_top = 97.0
+offset_right = 94.0
+offset_bottom = 112.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 10
 text = "Perk"
 horizontal_alignment = 1
+vertical_alignment = 1
 autowrap_mode = 2
 
 [node name="Descripcion" type="Label" parent="Contenedor"]
-custom_minimum_size = Vector2(0, 48)
-layout_mode = 2
+offset_left = 22.0
+offset_top = 112.0
+offset_right = 94.0
+offset_bottom = 134.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 7
 text = "Effect"
 horizontal_alignment = 1
+vertical_alignment = 1
 autowrap_mode = 2
 
 [node name="Precio" type="Label" parent="Contenedor"]
-layout_mode = 2
+offset_left = 22.0
+offset_top = 134.0
+offset_right = 94.0
+offset_bottom = 144.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 9
 text = "PRICE: 0"
 horizontal_alignment = 1
+vertical_alignment = 1
