@@ -13,8 +13,12 @@ func _ready() -> void:
 func interact() -> void:
 	if not GameManager.is_player_turn():
 		return
+	var win_chance := p
+	# "Que suertudo" triples the win chance for one day (S32).
+	if GameManager.has_skill("que_suertudo"):
+		win_chance = mini(win_chance * 3.0, 1.0)
 	var temp_p = randf()
-	if(temp_p < p):
+	if(temp_p < win_chance):
 		sprite.play("winner")
 		GameManager.bounty += (randi() % 250) * racha
 		p = 0.01

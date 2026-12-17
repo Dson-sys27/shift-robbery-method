@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="HabilidadData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/shop/habilidad_data.gd" id="1_data"]
+[ext_resource type="Texture2D" path="res://Textures/UI/black_market/perks/silent_perk.png" id="2_icon"]
+
+[resource]
+script = ExtResource("1_data")
+id = "paso_silencioso"
+nombre = "Paso silencioso"
+descripcion = "Los guardias ven 1 casilla menos el siguiente dia."
+precio = 160
+icono = ExtResource("2_icon")
