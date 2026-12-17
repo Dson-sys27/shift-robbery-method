@@ -30,10 +30,10 @@ expand_mode = 1
 stretch_mode = 6
 
 [node name="Nombre" type="Label" parent="Contenedor"]
-offset_left = 42.5
-offset_top = 186.15
-offset_right = 180.2
-offset_bottom = 214.2
+offset_left = 0.0
+offset_top = 285.0
+offset_right = 229.5
+offset_bottom = 319.0
 mouse_filter = 2
 theme_override_font_sizes/font_size = 20
 text = "Perk"
@@ -43,11 +43,11 @@ autowrap_mode = 2
 
 [node name="Descripcion" type="Label" parent="Contenedor"]
 offset_left = 42.5
-offset_top = 214.2
+offset_top = 190.0
 offset_right = 180.2
-offset_bottom = 256.7
+offset_bottom = 270.0
 mouse_filter = 2
-theme_override_font_sizes/font_size = 14
+theme_override_font_sizes/font_size = 18
 text = "Effect"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -55,11 +55,11 @@ autowrap_mode = 2
 
 [node name="Precio" type="Label" parent="Contenedor"]
 offset_left = 0.0
-offset_top = -45.9
+offset_top = -55.0
 offset_right = 229.5
 offset_bottom = -7.65
 mouse_filter = 2
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 40
 text = "$0"
 horizontal_alignment = 1
 vertical_alignment = 1
