@@ -46,9 +46,9 @@ func _ready() -> void:
 	for carta in cartas:
 		carta.habilidad_comprada.connect(_on_habilidad_comprada)
 	cerrar_button.pressed.connect(_on_cerrar_pressed)
-	if not GameManager.bounty_changed.is_connected(_on_bounty_changed):
-		GameManager.bounty_changed.connect(_on_bounty_changed)
-	_on_bounty_changed(GameManager.bounty)
+	if not GameManager.total_bounty_changed.is_connected(_on_bounty_changed):
+		GameManager.total_bounty_changed.connect(_on_bounty_changed)
+	_on_bounty_changed(GameManager.total_bounty)
 
 
 ## Opens a new shop visit: the pool of this visit starts from the full config.

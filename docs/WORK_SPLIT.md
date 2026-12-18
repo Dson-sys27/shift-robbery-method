@@ -1,4 +1,4 @@
-# Reparto del trabajo — 6 bloques
+﻿# Reparto del trabajo — 6 bloques
 
 El proyecto se divide en **6 bloques de trabajo, uno por persona**. Todos trabajamos con un asistente de IA,
 así que el reparto se basa en una regla: **cada bloque es dueño de sus carpetas, y una IA solo edita las
@@ -125,7 +125,7 @@ Cuando tu trabajo necesite un cambio en otro bloque, añade una fila aquí en ve
 | Daniel (Bloque 3) | Bloque 5 | `SecurityOverlay` dibuja provisionalmente el indicador de turno (centro arriba) y `ERRORS: n (peso)` bajo el `SCORE`; pasarlos al HUD real del Heist (P60) cuando exista (S31) | Enviado |
 | Daniel (Bloque 3) | Bloque 6 | El jugador y los guardias usan el mismo sprite (Adam); hace falta un sprite de guardia distinto en 4 direcciones. Mientras tanto el overlay pone un anillo verde bajo el jugador (S31) | Enviado |
 | David | Bloque 5 | El menú provisional muestra el récord desde `user://high_score.cfg`; llevarlo al menú real cuando exista | Enviado |
-| David | Bloque 1/5 | Prototipo de tienda "mercado negro" (rama `feat/shop-black-market`): `HabilidadData` + 3 recursos en `Resources/skills/`, `CartaHabilidad` y `TiendaUI` en `Scenes/ui/`. Se abre cada 3 días con F1 y gasta `GameManager.bounty`; los perks duran un día (S32). Integrar en la fase INVEST real cuando `bounty` y `RunManager.money` estén unificados | Enviado |
+| David | Bloque 1/5 | Prototipo de tienda "mercado negro" (rama `feat/shop-black-market`): `HabilidadData` + 3 recursos en `Resources/skills/`, `CartaHabilidad` y `TiendaUI` en `Scenes/ui/`. Se abre cada 3 días con F1; gasta `GameManager.total_bounty` (acumulado de la racha/run, S32/S33) y los perks duran un día. Precios x10. Integrar en la fase INVEST real cuando contadores estén unificados | Enviado |
 
 ## 6. Limpieza pendiente (no borrar sin su dueño)
 

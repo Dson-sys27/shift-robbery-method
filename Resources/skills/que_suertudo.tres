@@ -8,5 +8,5 @@ script = ExtResource("1_data")
 id = "que_suertudo"
 nombre = "Que suertudo"
 descripcion = "Aumenta la suerte en las tragaperras el siguiente dia."
-precio = 200
+precio = 2000
 icono = ExtResource("2_icon")

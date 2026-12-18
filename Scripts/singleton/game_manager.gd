@@ -46,7 +46,7 @@ const CAPTURE_PAUSE: float = 1.5
 var map_size: int
 var exp_mult: float
 var game_state: GAME_STATE
-## Money earned in the current level (HUD SCORE); resets every day (S33).
+## Money earned in the current level (HUD SCORE); resets every day (S32).
 var bounty: int:
 	set(value):
 		var gained := maxi(value - bounty, 0)
@@ -54,7 +54,7 @@ var bounty: int:
 		if gained > 0:
 			total_bounty += gained
 		bounty_changed.emit(bounty)
-## Accumulated money of the whole streak; this is what the shop spends (S33).
+## Accumulated money of the whole streak; this is what the shop spends (S32).
 var total_bounty: int:
 	set(value):
 		total_bounty = value
@@ -76,7 +76,7 @@ var _active_skills: Dictionary = {}
 signal turn_changed(phase: int)
 ## Emitted whenever the prototype score changes.
 signal bounty_changed(value: int)
-## Emitted whenever the run's accumulated money changes (shop, S33).
+## Emitted whenever the run's accumulated money changes (shop, S32).
 signal total_bounty_changed(value: int)
 ## Relayed from the NPCs so the security overlay can react (S31).
 signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
@@ -151,6 +151,9 @@ func get_new_exp_mult() -> float:
 func initialize_for_day(day: int) -> void:
 	_turn_token += 1
 	_capture_pending = false
+	# A new run starts on day 1: reset the streak total (S32).
+	if day <= 1:
+		total_bounty = 0
 	# Bought perks last one day only: promote Invest purchases, then drop the old ones.
 	_active_skills = _pending_skills.duplicate()
 	_pending_skills.clear()
@@ -307,14 +310,14 @@ func _open_shop() -> void:
 		return
 	turn_phase = TurnPhase.BUSY
 	turn_changed.emit(turn_phase)
-	shop.call("abrir", bounty)
+	shop.call("abrir", total_bounty)
 
 
-## Spends the prototype score and queues the perk for the next day (S32).
+## Spends the run's accumulated money and queues the perk for the next day (S32).
 func _on_skill_bought(habilidad: HabilidadData) -> void:
-	if habilidad == null or habilidad.precio > bounty:
+	if habilidad == null or habilidad.precio > total_bounty:
 		return
-	bounty -= habilidad.precio
+	total_bounty -= habilidad.precio
 	_pending_skills[habilidad.id] = true
 	print("[Shop] Bought %s for %d" % [habilidad.id, habilidad.precio])
 

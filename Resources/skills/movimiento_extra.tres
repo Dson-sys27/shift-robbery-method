@@ -8,5 +8,5 @@ script = ExtResource("1_data")
 id = "movimiento_extra"
 nombre = "Movimiento extra"
 descripcion = "Da 1 paso mas de sala por turno el siguiente dia."
-precio = 120
+precio = 1200
 icono = ExtResource("2_icon")

@@ -1,4 +1,4 @@
-# AGENTS.md — Coordination guide for AI assistants
+﻿# AGENTS.md — Coordination guide for AI assistants
 
 This file is for the AI assistants (Claude, Copilot, Cursor, ChatGPT…) used by each team member.
 **Read it fully before changing anything**, together with the GDD.
@@ -144,7 +144,7 @@ Update this table when you start and finish a task, so other agents avoid the sa
 | 3 | Prototype security: capture on chase, vision after every step, lost-sight search, seeded patrols (S28–S30) | Daniel | `Scenes/npcs/stalker.gd`, `Scripts/singleton/game_manager.gd`, `Scripts/player.gd`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md` | Done (headless check passed); F6 visual check pending |
 | 3 | Security overlay: guard state icons, watched-room tint, spotted/caught feedback, turn label, error count, off-screen arrows (S31) | Daniel | `Scripts/security/`, `Scenes/security/`, `Scenes/npcs/stalker.gd`, `Scripts/singleton/game_manager.gd` | Done (headless + screenshot check); F6 check pending |
 | — | HUD `SCORE` (Micro 5 font, `bounty_changed`), one refill table per room, E uses closest room prop, vending machine spends the whole turn | David | `Scripts/ui/`, `Scenes/ui/`, `Scripts/singleton/game_manager.gd`, `Scripts/interactive/refill_table.gd`, `Scripts/interactive/slot_machine.gd`, `Scenes/main.tscn`, `Fonts/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md`, `AGENTS.md` | In progress (headless check passed); F6 visual check pending |
-| — | Black-market shop prototype: 3 perk cards from a Resource pool, buy with `bounty`, every 3 days, effects for one day (S32) | David | `Scripts/shop/`, `Resources/skills/`, `Scripts/ui/carta_habilidad.gd`, `Scripts/ui/tienda_ui.gd`, `Scenes/ui/carta_habilidad.tscn`, `Scenes/ui/tienda_ui.tscn`, `Scripts/singleton/game_manager.gd`, `Scripts/interactive/slot_machine.gd`, `Scenes/npcs/stalker.gd`, `Textures/UI/black_market/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md`, `AGENTS.md` | Done on branch `feat/shop-black-market` (headless flow check passed); F6/F1 visual check pending |
+| — | Black-market shop prototype: 3 perk cards from a Resource pool, buy with accumulated run bounty (`total_bounty`), every 3 days, effects for one day (S32/S33) | David | `Scripts/shop/`, `Resources/skills/`, `Scripts/ui/carta_habilidad.gd`, `Scripts/ui/tienda_ui.gd`, `Scenes/ui/carta_habilidad.tscn`, `Scenes/ui/tienda_ui.tscn`, `Scripts/singleton/game_manager.gd`, `Scripts/interactive/slot_machine.gd`, `Scenes/npcs/stalker.gd`, `Textures/UI/black_market/`, `docs/GDD_*.md`, `docs/WORK_SPLIT.md`, `AGENTS.md` | Done on branch `feat/shop-black-market` (headless flow check passed); F6/F1 visual check pending |
 
 ## 9. Art and assets
 
