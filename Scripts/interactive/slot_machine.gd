@@ -30,3 +30,6 @@ func interact() -> void:
 	emit_alert()
 	await sprite.animation_finished
 	sprite.play("off")
+	var player_node := get_tree().get_first_node_in_group("player")
+	if player_node != null and player_node.has_method("consume_move"):
+		player_node.call("consume_move")

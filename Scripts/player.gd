@@ -42,6 +42,15 @@ func begin_turn(max_moves: int) -> void:
 	moves_left = maxi(max_moves, 0)
 
 
+## Spends one move outside room travel (e.g. slot machine) and ends the turn at 0.
+func consume_move() -> void:
+	if not GameManager.is_player_turn() or moves_left <= 0:
+		return
+	moves_left = maxi(moves_left - 1, 0)
+	if moves_left == 0:
+		GameManager.end_player_turn()
+
+
 ## Snaps the player to the center of [param room_index].
 func set_room(room_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid

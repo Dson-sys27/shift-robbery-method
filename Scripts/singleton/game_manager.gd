@@ -13,7 +13,6 @@ const MACHINES_PER_ROW_MAX: int = 4
 const MIN_ROOM_SIDE_FOR_MACHINES: int = 5
 const PREFERRED_ROOM_SIDE_FOR_MACHINES: int = 7
 const NPC_ROOMS_PER_NPC: int = 5
-const REFILL_ROOMS_PER_TABLE: int = 3
 const MOVES_PER_TURN: int = 3
 ## Invest stop every N days, between heists (S32).
 const INVEST_EVERY_DAYS: int = 3
@@ -35,7 +34,6 @@ enum TurnPhase {
 	BUSY
 }
 const SLOT_MACHINE : PackedScene = preload("res://Scenes/prefabs/animated/slot_machine.tscn")
-const REFILL_TABLE : PackedScene = preload("res://Scenes/prefabs/animated/refill_table.tscn")
 const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
 const SECURITY_OVERLAY : PackedScene = preload("res://Scenes/security/security_overlay.tscn")
 const SHOP_UI : PackedScene = preload("res://Scenes/ui/tienda_ui.tscn")
@@ -119,7 +117,7 @@ func _input(event: InputEvent) -> void:
 	if key_event.is_action_pressed("shift_interact"):
 		end_player_turn()
 		return
-	# E activates the closest prop in the player's room (slot machine, refill).
+	# E activates the closest prop in the player's room (slot machine).
 	if key_event.is_action_pressed("e_interact"):
 		_interact_with_room_prop()
 
@@ -173,7 +171,6 @@ func initialize_for_day(day: int) -> void:
 	bounty = 0
 	TerrainGenerator.draw_terrain()
 	_spawn_slot_machines(day_seed)
-	_spawn_refill_tables(day_seed)
 	_spawn_npcs(day_seed)
 	# Deferred so the player and NPC nodes finish their own _ready first.
 	call_deferred("_place_actors", day_seed)
@@ -413,39 +410,6 @@ func _spawn_slot_machines(day_seed: int) -> void:
 			break
 
 
-## One refill table per a few rooms, random but always on a lower floor corner.
-## A room never gets more than one table.
-func _spawn_refill_tables(day_seed: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = day_seed ^ 0x85EBCA6B
-	var target := maxi(2, roundi(float(grid.room_count()) / float(REFILL_ROOMS_PER_TABLE)))
-	var rooms := grid.get_rooms()
-	_shuffle(rooms, rng)
-	var placed := 0
-	var rooms_with_table: Dictionary = {}
-	for room in rooms:
-		if placed >= target:
-			break
-		var room_index := grid.room_at_cell(room.position)
-		if room_index < 0 or rooms_with_table.has(room_index):
-			continue
-		if _contains(room, grid.entrance) or _contains(room, grid.exit):
-			continue
-		var corners: Array[Vector2i] = [
-			Vector2i(room.position.x, room.end.y - 1),
-			Vector2i(room.end.x - 1, room.end.y - 1)]
-		_shuffle(corners, rng)
-		for cell in corners:
-			if not grid.is_walkable(cell) or grid.has_prop(cell) or _is_room_center(cell):
-				continue
-			grid.set_prop(cell, true)
-			if not _grid_stays_connected():
-				grid.set_prop(cell, false)
-				continue
-			_spawn_refill_cell(cell)
-			rooms_with_table[room_index] = true
-			placed += 1
-			break
 
 
 ## Spawns roughly one NPC per [constant NPC_ROOMS_PER_NPC] rooms.
@@ -491,23 +455,6 @@ func _pick_npc_rooms(rng: RandomNumberGenerator, count: int) -> Array[int]:
 	if result.is_empty() and grid.room_count() > 0:
 		result.append(grid.entrance_room)
 	return result
-
-
-func _spawn_refill_cell(cell: Vector2i) -> void:
-	var refill := REFILL_TABLE.instantiate() as Node2D
-	if refill == null:
-		return
-	var parent := get_tree().current_scene
-	if parent == null:
-		return
-	parent.add_child(refill)
-	refill.z_index = 0
-	refill.global_position = grid.cell_to_world(cell)
-	refill.add_to_group("refill_spawn")
-	if refill.has_method("refresh_grid_cell"):
-		refill.call("refresh_grid_cell")
-	spawned_props.append(refill)
-
 
 ## Rooms that can host a machine row: large ones first, then the rest.
 func _ordered_machine_rooms(rng: RandomNumberGenerator) -> Array[Rect2i]:
@@ -610,11 +557,6 @@ func _place_actors(day_seed: int) -> void:
 			var cell := grid.world_to_cell(machine.global_position)
 			used[cell] = true
 			used[cell + Vector2i.DOWN] = true
-	# Refill tables are already placed on their lower corners.
-	for node in get_tree().get_nodes_in_group("refill_spawn"):
-		var refill := node as Node2D
-		if refill != null:
-			used[grid.world_to_cell(refill.global_position)] = true
 	var player_node := get_tree().get_first_node_in_group("player") as Node2D
 	if player_node != null and player_node.has_method("set_room"):
 		player_node.call("set_room", grid.entrance_room)
@@ -631,7 +573,7 @@ func _place_actors(day_seed: int) -> void:
 	# Any other interactive prop keeps its random room-cell placement.
 	for prop_node in get_tree().get_nodes_in_group("interactive"):
 		var prop := prop_node as Node2D
-		if prop == null or prop.is_in_group("slot_machine_spawn") or prop.is_in_group("refill_spawn"):
+		if prop == null or prop.is_in_group("slot_machine_spawn"):
 			continue
 		var cell := _pick_prop_cell(used, grid.entrance, 2, rng)
 		if cell == Vector2i(-1, -1):
