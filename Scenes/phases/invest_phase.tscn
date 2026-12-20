@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/phases/invest_phase.gd" id="1_invest"]
+[ext_resource type="AudioStream" path="res://Sounds/Songs/SongShop.mp3" id="2_song"]
+
+[node name="InvestPhase" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_invest")
+
+[node name="ShopMusic" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("2_song")
+volume_db = -6.0

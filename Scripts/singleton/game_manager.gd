@@ -36,7 +36,11 @@ enum TurnPhase {
 const SLOT_MACHINE : PackedScene = preload("res://Scenes/prefabs/animated/slot_machine.tscn")
 const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
 const SECURITY_OVERLAY : PackedScene = preload("res://Scenes/security/security_overlay.tscn")
+const SEARCH_PHASE : PackedScene = preload("res://Scenes/phases/search_phase.tscn")
 const SHOP_UI : PackedScene = preload("res://Scenes/ui/tienda_ui.tscn")
+const PAUSE_MENU : PackedScene = preload("res://Scenes/ui/pause_menu.tscn")
+const HEIST_RESULT : PackedScene = preload("res://Scenes/ui/heist_result.tscn")
+const SONG_CASINO : AudioStream = preload("res://Sounds/Songs/SongCasino.mp3")
 ## Seconds the capture is shown before the Game Over screen (S31).
 const CAPTURE_PAUSE: float = 1.5
 
@@ -63,8 +67,10 @@ var spawned_props: Array[Node2D] = []
 var spawned_npcs: Array[Node2D] = []
 var turn_phase: TurnPhase = TurnPhase.BUSY
 var level_camera: Camera2D = null
+var round_number: int = 0
 var _turn_token: int = 0
 var _capture_pending: bool = false
+var _heist_music: AudioStreamPlayer = null
 ## Perks bought during Invest, activated when the next day starts.
 var _pending_skills: Dictionary = {}
 ## Perks active only during the current day (S32).
@@ -79,25 +85,47 @@ signal total_bounty_changed(value: int)
 ## Relayed from the NPCs so the security overlay can react (S31).
 signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
 signal player_captured(npc: Node2D)
+## Emitted when the tactical Search phase starts or finishes (S33).
+signal search_phase_changed(active: bool)
 
 
 func _ready() -> void:
 	# Keep the follow camera fitted if the window is resized.
 	get_viewport().size_changed.connect(_configure_camera)
+	RunManager.phase_changed.connect(_on_run_phase_changed)
+	_heist_music = AudioStreamPlayer.new()
+	_heist_music.name = "HeistCasinoMusic"
+	_heist_music.stream = SONG_CASINO
+	_heist_music.volume_db = -6.0
+	if AudioServer.get_bus_index(UiSettings.BUS_MUSIC) >= 0:
+		_heist_music.bus = UiSettings.BUS_MUSIC
+	_heist_music.finished.connect(_on_heist_music_finished)
+	add_child(_heist_music)
 	check_if_loaded()
 	if game_state != GAME_STATE.searching:
 		return
 	initialize_for_day(get_current_day())
 
 
+func _exit_tree() -> void:
+	if _heist_music != null:
+		_heist_music.stop()
+		_heist_music.stream = null
+
+
 func _process(delta: float) -> void:
+	# Reset cached level state when leaving main.tscn (e.g. Invest / Game Over / Menu).
+	if grid != null and get_tree().get_first_node_in_group("scenario") == null:
+		_reset_level_state()
+		return
 	# Autoloads can be ready before the main scene exists; retry until it does.
 	if grid == null:
 		check_if_loaded()
 		if game_state == GAME_STATE.searching:
 			initialize_for_day(get_current_day())
 		return
-	_follow_camera(delta)
+	if not is_search_phase():
+		_follow_camera(delta)
 
 
 func _input(event: InputEvent) -> void:
@@ -109,7 +137,7 @@ func _input(event: InputEvent) -> void:
 	var key_event := event as InputEventKey
 	# The prototype stays in `starting` after setup, so F1 works while it is loaded.
 	if key_event.keycode == KEY_F1 and grid != null:
-		if _is_shop_open():
+		if _is_shop_open() or _is_heist_result_open():
 			return
 		debug_next_day()
 		return
@@ -149,6 +177,9 @@ func get_new_exp_mult() -> float:
 func initialize_for_day(day: int) -> void:
 	_turn_token += 1
 	_capture_pending = false
+	round_number = 0
+	_stop_heist_music()
+	RunManager.run_log = RunLog.new()
 	# A new run starts on day 1: reset the streak total (S32).
 	if day <= 1:
 		total_bounty = 0
@@ -158,6 +189,7 @@ func initialize_for_day(day: int) -> void:
 	turn_phase = TurnPhase.BUSY
 	_clear_spawned_props()
 	_ensure_security_overlay()
+	_ensure_pause_menu()
 	var run_seed := RunManager.run_seed
 	if run_seed == 0:
 		run_seed = randi()
@@ -202,8 +234,56 @@ func has_skill(id: String) -> bool:
 	return _active_skills.has(id)
 
 
+## Queues a perk bought during Invest so it activates on the next day.
+func queue_skill_for_next_day(id: String) -> void:
+	_pending_skills[id] = true
+
+
+## True when a perk is already queued for tomorrow's heist.
+func is_skill_queued(id: String) -> bool:
+	return _pending_skills.has(id)
+
+
+## True while SongCasino.mp3 is playing during the Heist phase.
+func is_heist_music_playing() -> bool:
+	return _heist_music != null and _heist_music.playing
+
+
 func next_stage() -> void:
 	game_state = GAME_STATE.starting
+
+
+## True while the tactical Search phase is active before the Heist begins.
+func is_search_phase() -> bool:
+	return game_state == GAME_STATE.searching
+
+
+## Starts the Search inspection phase over the already generated level (S33).
+func start_search_phase() -> void:
+	if grid == null:
+		return
+	_stop_heist_music()
+	game_state = GAME_STATE.searching
+	turn_phase = TurnPhase.BUSY
+	turn_changed.emit(turn_phase)
+	search_phase_changed.emit(true)
+	var search := _ensure_search_phase()
+	if search != null:
+		search.call("enter_search")
+
+
+## Ends Search, starts SongCasino.mp3 and begins the Heist turn loop on the same grid (S33).
+func finish_search_phase() -> void:
+	if not is_search_phase():
+		return
+	game_state = GAME_STATE.heist
+	search_phase_changed.emit(false)
+	var search := get_tree().get_first_node_in_group("search_phase")
+	if search != null and search.has_method("exit_search"):
+		search.call("exit_search")
+	_start_heist_music()
+	_configure_camera()
+	start_player_turn()
 
 
 ## True while the player may move or end the turn.
@@ -215,6 +295,7 @@ func is_player_turn() -> bool:
 func start_player_turn() -> void:
 	if grid == null:
 		return
+	round_number += 1
 	turn_phase = TurnPhase.PLAYER
 	var player_node := get_tree().get_first_node_in_group("player")
 	if player_node != null and player_node.has_method("begin_turn"):
@@ -252,6 +333,7 @@ func _on_player_captured(npc: Node2D) -> void:
 	if _capture_pending:
 		return
 	_capture_pending = true
+	_stop_heist_music()
 	_turn_token += 1
 	turn_phase = TurnPhase.BUSY
 	turn_changed.emit(turn_phase)
@@ -272,6 +354,132 @@ func _ensure_security_overlay() -> void:
 	var overlay := SECURITY_OVERLAY.instantiate()
 	overlay.add_to_group("security_overlay")
 	scene.add_child(overlay)
+
+
+## Adds the Search phase controller to the level once (Scenes/phases/).
+func _ensure_search_phase() -> Node2D:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	var existing := get_tree().get_first_node_in_group("search_phase") as Node2D
+	if existing != null:
+		return existing
+	var search := SEARCH_PHASE.instantiate() as Node2D
+	if search == null:
+		return null
+	search.add_to_group("search_phase")
+	scene.add_child(search)
+	return search
+
+
+func _on_run_phase_changed(new_phase: RunManager.Phase) -> void:
+	if new_phase == RunManager.Phase.HEIST and is_search_phase():
+		finish_search_phase()
+
+
+func _reset_level_state() -> void:
+	_turn_token += 1
+	_stop_heist_music()
+	grid = null
+	spawned_props.clear()
+	spawned_npcs.clear()
+	level_camera = null
+	debug_day = 0
+	round_number = 0
+	game_state = GAME_STATE.starting
+	turn_phase = TurnPhase.BUSY
+	_capture_pending = false
+
+
+func _start_heist_music() -> void:
+	if _heist_music == null:
+		return
+	if _heist_music.stream == null:
+		_heist_music.stream = SONG_CASINO
+	if not _heist_music.playing:
+		_heist_music.play()
+
+
+func _stop_heist_music() -> void:
+	if _heist_music != null and _heist_music.playing:
+		_heist_music.stop()
+
+
+func _on_heist_music_finished() -> void:
+	if game_state == GAME_STATE.heist and not _capture_pending and not _is_shop_open() and not _is_heist_result_open():
+		_start_heist_music()
+
+
+## Adds the in-game Pause Menu to the level once (Scenes/ui/).
+func _ensure_pause_menu() -> CanvasLayer:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	var existing := get_tree().get_first_node_in_group("pause_menu") as CanvasLayer
+	if existing != null:
+		return existing
+	var pause := PAUSE_MENU.instantiate() as CanvasLayer
+	if pause == null:
+		return null
+	scene.add_child(pause)
+	return pause
+
+
+func toggle_pause_menu() -> void:
+	var pause := _ensure_pause_menu()
+	if pause != null and pause.has_method("toggle_pause"):
+		pause.call("toggle_pause")
+
+
+## Adds the Heist Result breakdown modal to the level once (Scenes/ui/).
+func _ensure_heist_result() -> CanvasLayer:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	var existing := get_tree().get_first_node_in_group("heist_result") as CanvasLayer
+	if existing != null:
+		return existing
+	var result := HEIST_RESULT.instantiate() as CanvasLayer
+	if result == null:
+		return null
+	scene.add_child(result)
+	if not result.is_connected("continued", Callable(self, "_on_heist_result_continued")):
+		result.connect("continued", Callable(self, "_on_heist_result_continued"))
+	return result
+
+
+func _is_heist_result_open() -> bool:
+	var result := get_tree().get_first_node_in_group("heist_result")
+	return result != null and result.visible
+
+
+## Player escaped via the EXIT room: stop turns, sync loot to RunLog and show
+## the Heist Result breakdown screen (GDD 5.1.3, P35, P95 / S36).
+func escape_heist() -> void:
+	if grid == null or _capture_pending or _is_heist_result_open():
+		return
+	_turn_token += 1
+	_stop_heist_music()
+	turn_phase = TurnPhase.BUSY
+	turn_changed.emit(turn_phase)
+	if bounty > RunManager.run_log.stolen_value:
+		RunManager.run_log.add_loot(bounty - RunManager.run_log.stolen_value)
+	var run_total := total_bounty
+	if RunManager.total_days > 0:
+		run_total = RunManager.money + RunManager.run_log.stolen_value
+	HighScore.submit(run_total, get_current_day())
+	var result := _ensure_heist_result()
+	if result == null:
+		_on_heist_result_continued()
+		return
+	result.call("open_result", get_current_day(), RunManager.run_log.stolen_value, run_total, RunManager.run_log)
+
+
+func _on_heist_result_continued() -> void:
+	if RunManager.phase == RunManager.Phase.HEIST:
+		RunManager.advance()
+	else:
+		debug_next_day()
 
 
 ## Adds the black-market shop to the level once (Scenes/ui/).
@@ -305,6 +513,10 @@ func _open_shop() -> void:
 	if shop == null:
 		_advance_prototype_day(get_current_day() + 1)
 		return
+	_stop_heist_music()
+	var search := get_tree().get_first_node_in_group("search_phase")
+	if search != null and search.has_method("deactivate_for_overlay"):
+		search.call("deactivate_for_overlay")
 	turn_phase = TurnPhase.BUSY
 	turn_changed.emit(turn_phase)
 	shop.call("abrir", total_bounty)
@@ -332,6 +544,10 @@ func _interact_with_room_prop() -> void:
 	var player_node := get_tree().get_first_node_in_group("player") as Node2D
 	if player_node == null:
 		return
+	if grid != null and not bool(player_node.get("is_moving")):
+		if int(player_node.get("current_room")) == grid.exit_room:
+			escape_heist()
+			return
 	var closest: Node2D = null
 	var closest_distance := INF
 	for node in get_tree().get_nodes_in_group("interactive"):
@@ -582,12 +798,13 @@ func _place_actors(day_seed: int) -> void:
 		used[cell] = true
 		if prop.has_method("refresh_grid_cell"):
 			prop.call("refresh_grid_cell")
-	_configure_camera()
-	start_player_turn()
+	start_search_phase()
 
 
 ## Fixed zoom with a smooth follow: the doubled map no longer fits on screen.
 func _configure_camera() -> void:
+	if is_search_phase():
+		return
 	var scene := get_tree().current_scene
 	if scene == null or grid == null:
 		return

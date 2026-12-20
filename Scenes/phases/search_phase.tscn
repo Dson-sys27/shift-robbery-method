@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/phases/search_phase.gd" id="1_search"]
+[ext_resource type="AudioStream" path="res://Sounds/Songs/SongSearch.wav" id="2_music"]
+
+[node name="SearchPhase" type="Node2D"]
+z_index = 18
+script = ExtResource("1_search")
+
+[node name="SearchMusic" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("2_music")
+volume_db = -6.0
+
+[node name="UiSfx" type="AudioStreamPlayer" parent="."]
+volume_db = -10.0

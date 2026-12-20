@@ -176,8 +176,10 @@ func _draw_screen() -> void:
 		_screen.draw_rect(Rect2(0, 0, FLASH_WIDTH, size.y), red)
 		_screen.draw_rect(Rect2(size.x - FLASH_WIDTH, 0, FLASH_WIDTH, size.y), red)
 	_draw_arrows(size)
-	_draw_turn_label(size)
-	_draw_errors()
+	# Provisional turn & error text moved to the real Heist HUD when present (WORK_SPLIT S31/S37).
+	if get_tree().get_first_node_in_group("heist_hud") == null:
+		_draw_turn_label(size)
+		_draw_errors()
 	if GameManager.is_capture_pending():
 		# Light dim and banner above the center, so the capture stays visible.
 		_screen.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.2))
