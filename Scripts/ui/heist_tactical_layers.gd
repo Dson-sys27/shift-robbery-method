@@ -41,7 +41,9 @@ func trigger_noise_ripple(cell: Vector2i) -> void:
 
 
 func _refresh_prop_connections() -> void:
-	for node in get_tree().get_nodes_in_group("interactive"):
+	var noisy_nodes := get_tree().get_nodes_in_group("interactive") \
+		+ get_tree().get_nodes_in_group("breakable_pot_room")
+	for node in noisy_nodes:
 		if node != null and is_instance_valid(node) and node.has_signal("alert_emitted"):
 			if not _connected_props.has(node):
 				node.connect("alert_emitted", trigger_noise_ripple)
@@ -117,6 +119,26 @@ func _draw_noise_sources(grid: CasinoGrid) -> void:
 		if room_idx >= 0 and not room_seen.has(room_idx):
 			room_seen[room_idx] = true
 			var room := grid.get_room_rect(room_idx)
+			var rect := Rect2(
+				Vector2(room.position * CasinoGrid.CELL_SIZE),
+				Vector2(room.size * CasinoGrid.CELL_SIZE))
+			_draw_dashed_rect(rect.grow(-1.5), Color(COLOR_NOISE, 0.72), 1.5, 4.0)
+			_draw_text(
+				Vector2(rect.get_center().x, rect.end.y + 10.0),
+				tr("NOISE"),
+				11,
+				COLOR_NOISE,
+				4)
+	for node in get_tree().get_nodes_in_group("breakable_pot_room"):
+		var pot_room := node as BreakablePotRoom
+		if pot_room == null or not is_instance_valid(pot_room) or pot_room.is_broken:
+			continue
+		var pos := pot_room.global_position
+		var ring_r := 11.0 + 5.0 * pulse
+		draw_arc(pos, ring_r, 0.0, TAU, 24, Color(COLOR_NOISE, 0.55 - 0.25 * pulse), 1.5)
+		if pot_room.room_index >= 0 and not room_seen.has(pot_room.room_index):
+			room_seen[pot_room.room_index] = true
+			var room := grid.get_room_rect(pot_room.room_index)
 			var rect := Rect2(
 				Vector2(room.position * CasinoGrid.CELL_SIZE),
 				Vector2(room.size * CasinoGrid.CELL_SIZE))

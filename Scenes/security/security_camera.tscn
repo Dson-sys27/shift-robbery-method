@@ -1,6 +1,13 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://Scripts/security/security_camera.gd" id="1_device"]
+[ext_resource type="Texture2D" path="res://Textures/Security/cameraSprite.png" id="2_sprite"]
 
 [node name="SecurityCamera" type="Node2D"]
+z_index = 6
 script = ExtResource("1_device")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture_filter = 1
+scale = Vector2(0.045, 0.045)
+texture = ExtResource("2_sprite")

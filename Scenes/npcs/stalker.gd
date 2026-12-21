@@ -39,6 +39,7 @@ var state: AIState = AIState.PATROL
 ## is back on patrol without seeing the player.
 var _logged_sight: Sight = Sight.NONE
 var facing := "down"
+var stun_rounds_left := 0
 var step_tween: Tween = null
 var _connected_props: Dictionary = {}
 ## True while this NPC is taking its turn (the overlay highlights it).
@@ -88,6 +89,8 @@ func set_spawn_zone(zone_index: int) -> void:
 	target_zone = -1
 	state = AIState.PATROL
 	_logged_sight = Sight.NONE
+	stun_rounds_left = 0
+	modulate = Color.WHITE
 	velocity = Vector2.ZERO
 	# Start looking at a connected zone, chosen from the day seed.
 	var neighbors := grid.get_zone_neighbors(zone_index)
@@ -124,8 +127,37 @@ func take_turn(max_steps: int = 3) -> void:
 	is_acting = false
 
 
+## True while immobilized by a Tranq Dart gadget (S58).
+func is_stunned() -> bool:
+	return stun_rounds_left > 0
+
+
+## Immobilizes this guard for [param rounds] NPC turns and clears active pursuit.
+func stun_for_rounds(rounds: int) -> void:
+	stun_rounds_left = maxi(stun_rounds_left, rounds)
+	state = AIState.PATROL
+	zone_path.clear()
+	target_zone = -1
+	_logged_sight = Sight.NONE
+	modulate = Color(0.55, 0.88, 1.0, 0.88)
+
+
+## Resets an investigating guard back to regular patrol (Trace Eraser gadget, S58).
+func calm_to_patrol() -> void:
+	if state == AIState.INVESTIGATE:
+		state = AIState.PATROL
+		zone_path.clear()
+		target_zone = -1
+		_logged_sight = Sight.NONE
+
+
 func _run_turn(max_steps: int) -> void:
 	if GameManager.grid == null or current_zone < 0 or _leaving:
+		return
+	if stun_rounds_left > 0:
+		stun_rounds_left = maxi(stun_rounds_left - 1, 0)
+		if stun_rounds_left == 0:
+			modulate = Color.WHITE
 		return
 	check_player()
 	if _is_capturing():
@@ -160,7 +192,7 @@ func _run_turn(max_steps: int) -> void:
 ## of its turn, after each of its steps and after each player step (S29).
 func check_player() -> void:
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or current_zone < 0 or _leaving:
+	if grid == null or current_zone < 0 or _leaving or is_stunned():
 		return
 	var player_cell := grid.player_cell
 	if player_cell == Vector2i(-1, -1):
@@ -194,7 +226,7 @@ func check_player() -> void:
 func get_watched_zones() -> Array[int]:
 	var result: Array[int] = []
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or current_zone < 0:
+	if grid == null or current_zone < 0 or is_stunned() or GameManager.is_smoke_active():
 		return result
 	result.append(current_zone)
 	if GameManager.has_skill("paso_silencioso"):
@@ -222,7 +254,7 @@ func _step_budget(max_steps: int) -> int:
 ## True when this NPC is chasing and shares the player's zone.
 func _is_capturing() -> bool:
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or state != AIState.CHASE:
+	if grid == null or state != AIState.CHASE or is_stunned() or GameManager.is_smoke_active():
 		return false
 	return grid.zone_at_cell(grid.player_cell) == current_zone
 
@@ -290,7 +322,7 @@ func _on_alert_emitted(cell: Vector2i) -> void:
 ## TODO: noise rules are not confirmed (P79 / S42).
 func hear_alert(zone_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
-	if state == AIState.CHASE or grid == null or zone_index < 0:
+	if state == AIState.CHASE or is_stunned() or grid == null or zone_index < 0:
 		return
 	if zone_index != current_zone:
 		var steps := grid.find_zone_path(current_zone, zone_index).size()

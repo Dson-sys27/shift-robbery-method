@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/interactive/casino_decor.gd" id="1_decor"]
+
+[node name="CasinoDecor" type="Node2D"]
+z_index = 0
+script = ExtResource("1_decor")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture_filter = 1
+scale = Vector2(0.5, 0.5)

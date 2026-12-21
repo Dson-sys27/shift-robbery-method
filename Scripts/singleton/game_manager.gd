@@ -38,6 +38,10 @@ const SLOT_MACHINE : PackedScene = preload("res://Scenes/prefabs/animated/slot_m
 const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
 const SECURITY_CAMERA : PackedScene = preload("res://Scenes/security/security_camera.tscn")
 const MOTION_DETECTOR : PackedScene = preload("res://Scenes/security/motion_detector.tscn")
+const BREAKABLE_POT_ROOM : PackedScene = preload("res://Scenes/security/breakable_pot_room.tscn")
+const CASINO_DECOR : PackedScene = preload("res://Scenes/prefabs/casino_decor.tscn")
+const MINOR_TREASURE : PackedScene = preload("res://Scenes/prefabs/minor_treasure.tscn")
+const SAFE_TREASURE : PackedScene = preload("res://Scenes/prefabs/safe_treasure.tscn")
 const SECURITY_OVERLAY : PackedScene = preload("res://Scenes/security/security_overlay.tscn")
 const SEARCH_PHASE : PackedScene = preload("res://Scenes/phases/search_phase.tscn")
 const SHOP_UI : PackedScene = preload("res://Scenes/ui/tienda_ui.tscn")
@@ -46,6 +50,25 @@ const HEIST_RESULT : PackedScene = preload("res://Scenes/ui/heist_result.tscn")
 const SONG_CASINO : AudioStream = preload("res://Sounds/Songs/SongCasino.mp3")
 const SOUND_WIN : AudioStream = preload("res://Sounds/Effects/SoundWin.mp3")
 const SOUND_LOSE : AudioStream = preload("res://Sounds/Effects/SoundLose.mp3")
+const SOUND_CAMERA_ALERT : AudioStream = preload("res://Sounds/Effects/SoundCameraAlert.mp3")
+const SOUND_POT_BREAK : AudioStream = preload("res://Sounds/Effects/SoundPlayerNoise3.mp3")
+const SOUND_COINS : AudioStream = preload("res://Sounds/Effects/SoundCoins.wav")
+const SOUND_SAFE_SILENT : AudioStream = preload("res://Sounds/Effects/SoundGetCoin2.mp3")
+const SOUND_SAFE_LOUD : AudioStream = preload("res://Sounds/Effects/SoundPlayerNoise.mp3")
+const SOUND_GADGET_USE : AudioStream = preload("res://Sounds/Effects/UI_2/switch2.ogg")
+const TEX_BLACKJACK : Texture2D = preload("res://Textures/Casino Elements/blackjack_table.png")
+const TEX_ROULETTE : Texture2D = preload("res://Textures/Casino Elements/roulette_table.png")
+const TEX_LUCKY_DICE : Texture2D = preload("res://Textures/Casino Elements/lucky_dice_sculpture.png")
+const TEX_JACKPOT_WHEEL : Texture2D = preload("res://Textures/Casino Elements/jackpot_wheel.png")
+## Seconds to play clipped device/pot alert sounds (S53, S54).
+const ALERT_CLIP_DURATION: float = 1.0
+const ALERT_PLAYER_POOL_SIZE: int = 3
+## Minimum day (exclusive) before breakable pot rooms can appear (S54).
+const POT_ROOM_MIN_DAY_EXCLUSIVE: int = 4
+const POT_ROOM_MAX_PER_LEVEL: int = 2
+const DECOR_ROOM_CHANCE: float = 0.65
+const MAX_INVENTORY_SLOTS: int = 3
+const LOUD_SAFE_ALERT_RADIUS: int = 4
 ## Seconds the capture is shown before the Game Over screen (S31).
 const CAPTURE_PAUSE: float = 1.5
 
@@ -81,6 +104,16 @@ var _capture_pending: bool = false
 var _heist_music: AudioStreamPlayer = null
 var _outcome_sfx: AudioStreamPlayer = null
 var _lose_sfx_played: bool = false
+var _alert_players: Array[AudioStreamPlayer] = []
+var _alert_timers: Array[float] = []
+## Active heist gadgets carried by the player (up to MAX_INVENTORY_SLOTS, S58).
+var inventory: Array[String] = []
+## Remaining rounds of Smoke Bomb cover (S58).
+var smoke_rounds_left: int = 0
+## Reference to today's single major SafeVault and treasure room indices (S56, S57).
+var active_safe: SafeTreasure = null
+var safe_room_index: int = -1
+var minor_treasure_rooms: Array[int] = []
 ## Perks bought during Invest, activated when the next day starts.
 var _pending_skills: Dictionary = {}
 ## Perks active only during the current day (S32).
@@ -97,6 +130,8 @@ signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
 signal player_captured(npc: Node2D)
 ## Emitted when the tactical Search phase starts or finishes (S33).
 signal search_phase_changed(active: bool)
+## Emitted whenever carried heist items change (bought, used or reset on Day 1).
+signal inventory_changed
 
 
 func _ready() -> void:
@@ -118,6 +153,15 @@ func _ready() -> void:
 	if AudioServer.get_bus_index(UiSettings.BUS_SFX) >= 0:
 		_outcome_sfx.bus = UiSettings.BUS_SFX
 	add_child(_outcome_sfx)
+	for i in range(ALERT_PLAYER_POOL_SIZE):
+		var alert_player := AudioStreamPlayer.new()
+		alert_player.name = "HeistAlertSfx%d" % i
+		alert_player.volume_db = -4.0
+		if AudioServer.get_bus_index(UiSettings.BUS_SFX) >= 0:
+			alert_player.bus = UiSettings.BUS_SFX
+		add_child(alert_player)
+		_alert_players.append(alert_player)
+		_alert_timers.append(0.0)
 	check_if_loaded()
 	if game_state != GAME_STATE.searching:
 		return
@@ -131,9 +175,14 @@ func _exit_tree() -> void:
 	if _outcome_sfx != null:
 		_outcome_sfx.stop()
 		_outcome_sfx.stream = null
+	for alert_player in _alert_players:
+		if alert_player != null:
+			alert_player.stop()
+			alert_player.stream = null
 
 
 func _process(delta: float) -> void:
+	_tick_clipped_sfx(delta)
 	# Reset cached level state when leaving main.tscn (e.g. Invest / Game Over / Menu).
 	if grid != null and get_tree().get_first_node_in_group("scenario") == null:
 		_reset_level_state()
@@ -163,11 +212,25 @@ func _input(event: InputEvent) -> void:
 		return
 	# Shift ends the player's turn early (Mayús used to fire the slot machines).
 	if key_event.is_action_pressed("shift_interact"):
+		if is_player_cracking_safe():
+			return
 		end_player_turn()
 		return
-	# E activates the closest prop in the player's room (slot machine).
+	# E activates the closest prop in the player's room (slot machine, gold or safe).
 	if key_event.is_action_pressed("e_interact"):
+		if is_player_cracking_safe():
+			return
 		_interact_with_room_prop()
+		return
+	# Number keys [1]..[3] trigger equipped heist gadgets during the player's turn.
+	if is_player_turn() and not is_search_phase() and not is_player_cracking_safe():
+		if not _is_shop_open() and not _is_heist_result_open():
+			if key_event.keycode in [KEY_1, KEY_KP_1]:
+				use_inventory_slot(0)
+			elif key_event.keycode in [KEY_2, KEY_KP_2]:
+				use_inventory_slot(1)
+			elif key_event.keycode in [KEY_3, KEY_KP_3]:
+				use_inventory_slot(2)
 
 
 func check_if_loaded() -> void:
@@ -201,12 +264,17 @@ func initialize_for_day(day: int) -> void:
 	_capture_pending = false
 	_lose_sfx_played = false
 	round_number = 0
+	smoke_rounds_left = 0
 	_stop_heist_music()
 	_stop_outcome_sfx()
+	_stop_clipped_sfx()
 	RunManager.run_log = RunLog.new()
-	# A new run starts on day 1: reset the streak total (S32).
+	# A new run starts on day 1: reset the streak total and carried items (S32, S58).
 	if day <= 1:
 		total_bounty = 0
+		if not inventory.is_empty():
+			inventory.clear()
+			inventory_changed.emit()
 	# Bought perks last one day only: promote Invest purchases, then drop the old ones.
 	_active_skills = _pending_skills.duplicate()
 	_pending_skills.clear()
@@ -227,9 +295,13 @@ func initialize_for_day(day: int) -> void:
 	game_state = GAME_STATE.starting
 	bounty = 0
 	TerrainGenerator.draw_terrain()
+	_spawn_safe_treasure(day_seed, day)
+	_spawn_minor_treasures(day_seed, day)
 	_spawn_slot_machines(day_seed)
 	_spawn_npcs(day_seed, day)
 	_spawn_security_devices(day_seed, day)
+	_spawn_breakable_pot_rooms(day_seed, day)
+	_spawn_casino_decorations(day_seed)
 	# Deferred so the player and NPC nodes finish their own _ready first.
 	call_deferred("_place_actors", day_seed)
 
@@ -280,6 +352,311 @@ func is_outcome_sfx_playing() -> bool:
 	return _outcome_sfx != null and _outcome_sfx.playing
 
 
+## Plays the first second of SoundCameraAlert.mp3 when a camera or doorway detector triggers (S53).
+func play_camera_alert_sfx() -> void:
+	_play_clipped_sfx(SOUND_CAMERA_ALERT, ALERT_CLIP_DURATION)
+
+
+## Plays the first second of SoundPlayerNoise3.mp3 when a breakable pot shatters (S54).
+func play_pot_break_sfx() -> void:
+	_play_clipped_sfx(SOUND_POT_BREAK, ALERT_CLIP_DURATION)
+
+
+## Plays SoundCoins.wav when picking up a minor gold treasure (S56).
+func play_coins_sfx() -> void:
+	_play_full_sfx(SOUND_COINS)
+
+
+## Plays SoundGetCoin2.mp3 when opening the Safe silently (S57).
+func play_safe_silent_sfx() -> void:
+	_play_full_sfx(SOUND_SAFE_SILENT)
+
+
+## Plays SoundPlayerNoise.mp3 when forcing the Safe open loudly (S57).
+func play_safe_loud_sfx() -> void:
+	_play_full_sfx(SOUND_SAFE_LOUD)
+
+
+## True while Smoke Bomb stealth cover is active this round (S58).
+func is_smoke_active() -> bool:
+	return smoke_rounds_left > 0
+
+
+## True while the player is spending their 2nd turn cracking the Safe silently (S57).
+func is_player_cracking_safe() -> bool:
+	return active_safe != null and is_instance_valid(active_safe) and active_safe.is_cracking()
+
+
+## Shows a floating world-space popup through SecurityOverlay.
+func show_world_floater(world_pos: Vector2, text: String, color: Color = Color.WHITE) -> void:
+	var overlay := get_tree().get_first_node_in_group("security_overlay") as SecurityOverlay
+	if overlay != null:
+		overlay.add_floater(world_pos, text, color)
+
+
+## Alerts guards within a wide radius (and at least the nearest guard) when the safe is forced loudly.
+func alert_guards_loud(zone_index: int) -> void:
+	if grid == null or zone_index < 0:
+		return
+	var alerted_any := false
+	var closest_guard: StalkerNpc = null
+	var closest_dist := 999999
+	for node in get_tree().get_nodes_in_group("npc"):
+		var guard := node as StalkerNpc
+		if guard == null or not is_instance_valid(guard) or guard.is_stunned():
+			continue
+		if guard.state == StalkerNpc.AIState.CHASE:
+			alerted_any = true
+			continue
+		var steps := 0 if guard.current_zone == zone_index else grid.find_zone_path(guard.current_zone, zone_index).size()
+		if guard.current_zone != zone_index and steps == 0:
+			continue
+		if steps <= LOUD_SAFE_ALERT_RADIUS:
+			guard.investigate(zone_index)
+			alerted_any = true
+		elif steps < closest_dist:
+			closest_dist = steps
+			closest_guard = guard
+	if not alerted_any and closest_guard != null:
+		closest_guard.investigate(zone_index)
+
+
+# --- Heist Inventory & Active Gadgets (S58) ---
+
+func can_add_inventory_item(item_id: String = "") -> bool:
+	if inventory.size() >= MAX_INVENTORY_SLOTS:
+		return false
+	if item_id != "" and inventory.has(item_id):
+		return false
+	return true
+
+
+func has_inventory_item(item_id: String) -> bool:
+	return inventory.has(item_id)
+
+
+func add_inventory_item(item_id: String) -> bool:
+	if item_id.is_empty() or not can_add_inventory_item(item_id):
+		return false
+	inventory.append(item_id)
+	inventory_changed.emit()
+	return true
+
+
+func use_inventory_slot(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= inventory.size():
+		return false
+	var item_id := inventory[slot_index]
+	if not _execute_gadget(item_id):
+		UiSettings.play_click()
+		return false
+	_play_full_sfx(SOUND_GADGET_USE)
+	inventory.remove_at(slot_index)
+	inventory_changed.emit()
+	turn_changed.emit(turn_phase)
+	return true
+
+
+func use_item_by_id(item_id: String) -> bool:
+	var idx := inventory.find(item_id)
+	if idx < 0:
+		return false
+	return use_inventory_slot(idx)
+
+
+func _execute_gadget(item_id: String) -> bool:
+	if grid == null or is_search_phase() or not is_player_turn() or _capture_pending or is_player_cracking_safe():
+		return false
+	var player_node := get_tree().get_first_node_in_group("player") as Node2D
+	if player_node == null or bool(player_node.get("is_moving")):
+		return false
+	var p_cell := grid.player_cell
+	var p_zone := grid.zone_at_cell(p_cell)
+	var p_room := grid.room_at_cell(p_cell)
+	var floater_pos := player_node.global_position + Vector2(0, -20)
+
+	match item_id:
+		"inhibidor_camara":
+			var best_cam: SecurityCamera = null
+			var best_dist := 999999
+			for device in spawned_devices:
+				var cam := device as SecurityCamera
+				if cam == null or cam.is_disabled():
+					continue
+				if cam.room_index == p_room or cam.is_watching(p_zone):
+					best_cam = cam
+					best_dist = 0
+					break
+				var d := grid.find_zone_path(p_zone, cam.zone_index).size()
+				if d > 0 and d < best_dist:
+					best_dist = d
+					best_cam = cam
+			if best_cam == null:
+				show_world_floater(floater_pos, tr("NO ACTIVE CAMERA"), UiSettings.ACCENT_RED)
+				return false
+			best_cam.disable_permanently()
+			show_world_floater(best_cam.global_position + Vector2(0, -10), tr("CAMERA JAMMED!"), UiSettings.ACCENT_CYAN)
+			show_world_floater(floater_pos, tr("CAMERA JAMMED!"), UiSettings.ACCENT_CYAN)
+			return true
+
+		"abrecajas_silencioso":
+			if active_safe == null or not is_instance_valid(active_safe) or active_safe.is_open or not active_safe.player_in_range():
+				show_world_floater(floater_pos, tr("USE IN SAFE ROOM!"), UiSettings.ACCENT_RED)
+				return false
+			return active_safe.open_with_silent_cracker()
+
+		"cortacircuitos_arco":
+			var room_arches: Array[MotionDetector] = []
+			var closest_arch: MotionDetector = null
+			var best_dist := 999999
+			for device in spawned_devices:
+				var det := device as MotionDetector
+				if det == null or det.is_disabled():
+					continue
+				var touches_here := grid.get_zone_room(det.zone_index) == p_room \
+					or (det.partner_zone >= 0 and grid.get_zone_room(det.partner_zone) == p_room)
+				if touches_here:
+					room_arches.append(det)
+				else:
+					var d := grid.find_zone_path(p_zone, det.zone_index).size()
+					if d > 0 and d < best_dist:
+						best_dist = d
+						closest_arch = det
+			if not room_arches.is_empty():
+				for det in room_arches:
+					det.disable_permanently()
+					show_world_floater(det.global_position + Vector2(0, -12), tr("DETECTOR OFF!"), UiSettings.ACCENT_CYAN)
+				return true
+			if closest_arch != null:
+				closest_arch.disable_permanently()
+				show_world_floater(closest_arch.global_position + Vector2(0, -12), tr("DETECTOR OFF!"), UiSettings.ACCENT_CYAN)
+				show_world_floater(floater_pos, tr("DETECTOR OFF!"), UiSettings.ACCENT_CYAN)
+				return true
+			show_world_floater(floater_pos, tr("NO ACTIVE DETECTOR"), UiSettings.ACCENT_RED)
+			return false
+
+		"dardo_sedante":
+			var target_guard: StalkerNpc = null
+			var best_steps := 999999
+			for node in get_tree().get_nodes_in_group("npc"):
+				var guard := node as StalkerNpc
+				if guard == null or not is_instance_valid(guard) or guard.is_stunned() or guard.current_zone < 0:
+					continue
+				var steps := 0 if guard.current_zone == p_zone else grid.find_zone_path(p_zone, guard.current_zone).size()
+				if guard.current_zone != p_zone and steps == 0:
+					continue
+				if steps <= 2 and steps < best_steps:
+					best_steps = steps
+					target_guard = guard
+			if target_guard == null:
+				show_world_floater(floater_pos, tr("NO GUARD WITHIN 2 STEPS"), UiSettings.ACCENT_RED)
+				return false
+			target_guard.stun_for_rounds(2)
+			show_world_floater(target_guard.global_position + Vector2(0, -24), tr("STUNNED (2T)!"), UiSettings.ACCENT_CYAN)
+			return true
+
+		"senuelo_sonoro":
+			var far_zone := -1
+			var far_dist := -1
+			for z in range(grid.zone_count()):
+				if z == p_zone:
+					continue
+				var d := grid.find_zone_path(p_zone, z).size()
+				if d > far_dist:
+					far_dist = d
+					far_zone = z
+			if far_zone < 0:
+				return false
+			var decoy_cell := grid.get_zone_center(far_zone)
+			var layers := get_tree().current_scene.find_child("HeistTacticalLayers", true, false) as HeistTacticalLayers
+			if layers != null:
+				layers.trigger_noise_ripple(decoy_cell)
+			var guards_sorted: Array[StalkerNpc] = []
+			for node in get_tree().get_nodes_in_group("npc"):
+				var guard := node as StalkerNpc
+				if guard != null and is_instance_valid(guard) and not guard.is_stunned() and guard.state != StalkerNpc.AIState.CHASE:
+					guards_sorted.append(guard)
+			for i in range(mini(2, guards_sorted.size())):
+				guards_sorted[i].investigate(far_zone)
+			play_pot_break_sfx()
+			show_world_floater(floater_pos, tr("DECOY SENT!"), UiSettings.ACCENT_GOLD)
+			return true
+
+		"bomba_humo":
+			smoke_rounds_left = maxi(smoke_rounds_left, 0) + 1
+			for node in get_tree().get_nodes_in_group("npc"):
+				var guard := node as StalkerNpc
+				if guard != null and is_instance_valid(guard):
+					guard.check_player()
+			show_world_floater(floater_pos, tr("SMOKE COVER (1 ROUND)!"), UiSettings.ACCENT_CYAN)
+			return true
+
+		"adrenalina":
+			var cur_moves := int(player_node.get("moves_left"))
+			player_node.set("moves_left", cur_moves + 3)
+			show_world_floater(floater_pos, tr("+3 MOVES!"), UiSettings.ACCENT_GREEN)
+			return true
+
+		"pulso_emp":
+			var hit_count := 0
+			for device in spawned_devices:
+				if (device is SecurityCamera or device is MotionDetector) and not device.permanently_disabled:
+					device.disable_for_rounds(3)
+					hit_count += 1
+			if hit_count == 0:
+				show_world_floater(floater_pos, tr("NO DEVICES ON MAP"), UiSettings.ACCENT_RED)
+				return false
+			show_world_floater(floater_pos, tr("EMP! %d DEVICES OFF (2T)") % hit_count, UiSettings.ACCENT_CYAN)
+			return true
+
+		"iman_botin":
+			var near_pallets: Array[MinorTreasure] = []
+			var closest_pallet: MinorTreasure = null
+			var best_d := 999999.0
+			var near_rooms: Dictionary = {p_room: true}
+			for nr in grid.get_room_neighbors(p_room):
+				near_rooms[nr] = true
+			for node in get_tree().get_nodes_in_group("minor_treasure"):
+				var pallet := node as MinorTreasure
+				if pallet == null or not is_instance_valid(pallet):
+					continue
+				if near_rooms.has(pallet.room_index):
+					near_pallets.append(pallet)
+				var dist_sq := player_node.global_position.distance_squared_to(pallet.global_position)
+				if dist_sq < best_d:
+					best_d = dist_sq
+					closest_pallet = pallet
+			if not near_pallets.is_empty():
+				for pallet in near_pallets:
+					pallet.collect(false)
+				return true
+			if closest_pallet != null:
+				closest_pallet.collect(false)
+				show_world_floater(floater_pos, tr("GOLD MAGNETIZED!"), UiSettings.ACCENT_GOLD)
+				return true
+			show_world_floater(floater_pos, tr("NO GOLD LEFT"), UiSettings.ACCENT_RED)
+			return false
+
+		"borrador_pistas":
+			var calmed := 0
+			for node in get_tree().get_nodes_in_group("npc"):
+				var guard := node as StalkerNpc
+				if guard != null and is_instance_valid(guard) and guard.state == StalkerNpc.AIState.INVESTIGATE:
+					guard.calm_to_patrol()
+					calmed += 1
+			var erased := 0
+			while erased < 2 and not RunManager.run_log.errors.is_empty():
+				RunManager.run_log.errors.pop_back()
+				erased += 1
+			if erased == 0 and calmed == 0:
+				show_world_floater(floater_pos, tr("NO ERRORS TO ERASE"), UiSettings.ACCENT_RED)
+				return false
+			show_world_floater(floater_pos, tr("TRACES CLEANED!"), UiSettings.ACCENT_GREEN)
+			return true
+
+	return false
+
+
 func next_stage() -> void:
 	game_state = GAME_STATE.starting
 
@@ -326,16 +703,21 @@ func is_player_turn() -> bool:
 func start_player_turn() -> void:
 	if grid == null:
 		return
+	if smoke_rounds_left > 0:
+		smoke_rounds_left = maxi(smoke_rounds_left - 1, 0)
 	round_number += 1
 	turn_phase = TurnPhase.PLAYER
 	var player_node := get_tree().get_first_node_in_group("player")
+	var continuing_safe := is_player_cracking_safe()
 	if player_node != null and player_node.has_method("begin_turn"):
-		var moves := MOVES_PER_TURN + (1 if has_skill("movimiento_extra") else 0)
+		var moves := 0 if continuing_safe else (MOVES_PER_TURN + (1 if has_skill("movimiento_extra") else 0))
 		player_node.call("begin_turn", moves)
 	for device in spawned_devices:
 		device.notify_round_started()
 	_spawn_reinforcement_if_due()
 	turn_changed.emit(turn_phase)
+	if continuing_safe and active_safe != null and is_instance_valid(active_safe):
+		active_safe.resolve_second_cracking_turn()
 
 
 ## Ends the player turn (Shift or after the last room step) and runs the NPCs.
@@ -370,6 +752,7 @@ func _on_player_captured(npc: Node2D) -> void:
 		return
 	_capture_pending = true
 	_stop_heist_music()
+	_stop_clipped_sfx()
 	_lose_sfx_played = true
 	_play_outcome_sfx(SOUND_LOSE)  # TODO: confirm victory/capture audio (P66 / S48)
 	_turn_token += 1
@@ -431,6 +814,7 @@ func _on_run_phase_changed(new_phase: RunManager.Phase) -> void:
 func _reset_level_state() -> void:
 	_turn_token += 1
 	_stop_heist_music()
+	_stop_clipped_sfx()
 	grid = null
 	spawned_props.clear()
 	spawned_npcs.clear()
@@ -470,6 +854,59 @@ func _play_outcome_sfx(stream: AudioStream) -> void:
 func _stop_outcome_sfx() -> void:
 	if _outcome_sfx != null and _outcome_sfx.playing:
 		_outcome_sfx.stop()
+
+
+func _play_clipped_sfx(stream: AudioStream, max_seconds: float = ALERT_CLIP_DURATION) -> void:
+	if stream == null or is_search_phase() or _alert_players.is_empty():
+		return
+	var chosen_idx := 0
+	for i in range(_alert_players.size()):
+		if not _alert_players[i].playing:
+			chosen_idx = i
+			break
+	var player := _alert_players[chosen_idx]
+	if AudioServer.get_bus_index(UiSettings.BUS_SFX) >= 0:
+		player.bus = UiSettings.BUS_SFX
+	player.stop()
+	player.stream = stream
+	player.play()
+	_alert_timers[chosen_idx] = maxf(max_seconds, 0.05)
+
+
+func _play_full_sfx(stream: AudioStream) -> void:
+	if stream == null or _alert_players.is_empty():
+		return
+	var chosen_idx := 0
+	for i in range(_alert_players.size()):
+		if not _alert_players[i].playing:
+			chosen_idx = i
+			break
+	var player := _alert_players[chosen_idx]
+	if AudioServer.get_bus_index(UiSettings.BUS_SFX) >= 0:
+		player.bus = UiSettings.BUS_SFX
+	player.stop()
+	player.stream = stream
+	player.play()
+	_alert_timers[chosen_idx] = 0.0
+
+
+func _tick_clipped_sfx(delta: float) -> void:
+	for i in range(_alert_timers.size()):
+		if _alert_timers[i] <= 0.0:
+			continue
+		_alert_timers[i] -= delta
+		if _alert_timers[i] <= 0.0:
+			_alert_timers[i] = 0.0
+			if i < _alert_players.size() and _alert_players[i] != null and _alert_players[i].playing:
+				_alert_players[i].stop()
+
+
+func _stop_clipped_sfx() -> void:
+	for i in range(_alert_players.size()):
+		if _alert_players[i] != null and _alert_players[i].playing:
+			_alert_players[i].stop()
+		if i < _alert_timers.size():
+			_alert_timers[i] = 0.0
 
 
 func _on_heist_music_finished() -> void:
@@ -527,6 +964,7 @@ func escape_heist() -> void:
 		return
 	_turn_token += 1
 	_stop_heist_music()
+	_stop_clipped_sfx()
 	turn_phase = TurnPhase.BUSY
 	turn_changed.emit(turn_phase)
 	if bounty > RunManager.run_log.stolen_value:
@@ -585,6 +1023,7 @@ func _open_shop() -> void:
 		return
 	_stop_heist_music()
 	_stop_outcome_sfx()
+	_stop_clipped_sfx()
 	var search := get_tree().get_first_node_in_group("search_phase")
 	if search != null and search.has_method("deactivate_for_overlay"):
 		search.call("deactivate_for_overlay")
@@ -593,12 +1032,17 @@ func _open_shop() -> void:
 	shop.call("abrir", total_bounty)
 
 
-## Spends the run's accumulated money and queues the perk for the next day (S32).
+## Spends the run's accumulated money and adds the gadget to the heist inventory (S32, S58).
 func _on_skill_bought(habilidad: HabilidadData) -> void:
 	if habilidad == null or habilidad.precio > total_bounty:
 		return
-	total_bounty -= habilidad.precio
-	_pending_skills[habilidad.id] = true
+	if not ShopCatalog.get_spec(habilidad.id).is_empty():
+		if not add_inventory_item(habilidad.id):
+			return
+		total_bounty -= habilidad.precio
+	else:
+		total_bounty -= habilidad.precio
+		_pending_skills[habilidad.id] = true
 	print("[Shop] Bought %s for %d" % [habilidad.id, habilidad.precio])
 
 
@@ -668,6 +1112,217 @@ func _clear_spawned_props() -> void:
 		if is_instance_valid(device):
 			device.queue_free()
 	spawned_devices.clear()
+	active_safe = null
+	safe_room_index = -1
+	minor_treasure_rooms.clear()
+
+
+## Spawns exactly 1 Major Safe per level, strictly inside a small (1x1) secluded
+## room on an outer corner/edge of the board, and tucked into a room corner (S57).
+func _spawn_safe_treasure(day_seed: int, day: int) -> void:
+	if grid == null or get_tree().current_scene == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed ^ 0x7F4A7C15
+	safe_room_index = _pick_secluded_small_safe_room(rng)
+	if safe_room_index < 0:
+		return
+	var cell := _pick_safe_corner_cell(safe_room_index, rng)
+	if cell == Vector2i(-1, -1):
+		cell = _pick_treasure_cell_in_room(safe_room_index, true, rng)
+	if cell == Vector2i(-1, -1):
+		return
+	var min_reward := 550 + (day - 1) * 160
+	var max_reward := 750 + (day - 1) * 220
+	var reward := int(round(float(rng.randi_range(min_reward, max_reward)) / 25.0)) * 25
+	var safe := SAFE_TREASURE.instantiate() as SafeTreasure
+	if safe == null:
+		return
+	get_tree().current_scene.add_child(safe)
+	safe.z_index = 0
+	safe.setup(safe_room_index, cell, reward)
+	active_safe = safe
+	spawned_props.append(safe)
+
+
+## Chooses a small (1x1) secluded room located on an outer corner/perimeter of the board,
+## avoiding central crossroads and the direct START -> EXIT path (S57).
+func _pick_secluded_small_safe_room(rng: RandomNumberGenerator) -> int:
+	var min_sx := 999999
+	var max_sx := -999999
+	var min_sy := 999999
+	var max_sy := -999999
+	for r in range(grid.room_count()):
+		for s in grid.get_room_slot_group(r):
+			min_sx = mini(min_sx, s.x)
+			max_sx = maxi(max_sx, s.x)
+			min_sy = mini(min_sy, s.y)
+			max_sy = maxi(max_sy, s.y)
+	var center_x := float(min_sx + max_sx) * 0.5
+	var center_y := float(min_sy + max_sy) * 0.5
+
+	var main_path_rooms: Dictionary = {
+		grid.entrance_room: true,
+		grid.exit_room: true,
+	}
+	for r in grid.find_room_path(grid.entrance_room, grid.exit_room):
+		main_path_rooms[r] = true
+
+	var small_rooms: Array[int] = []
+	var fallback_rooms: Array[int] = []
+	for r in range(grid.room_count()):
+		if r == grid.entrance_room or r == grid.exit_room:
+			continue
+		if grid.get_room_slot_group(r).size() == 1:
+			small_rooms.append(r)
+		else:
+			fallback_rooms.append(r)
+
+	var candidates := small_rooms if not small_rooms.is_empty() else fallback_rooms
+	if candidates.is_empty():
+		return -1
+
+	# Score every small room by board-corner distance, outer-perimeter position,
+	# dead-end/low-door count, and being off the main central path.
+	var scores: Dictionary = {}
+	var best_score := -999999.0
+	for r in candidates:
+		var slot: Vector2i = grid.get_room_slot_group(r)[0]
+		var on_x_edge := (slot.x == min_sx or slot.x == max_sx)
+		var on_y_edge := (slot.y == min_sy or slot.y == max_sy)
+		var degree := grid.get_room_neighbors(r).size()
+		var dist_start := grid.find_room_path(grid.entrance_room, r).size()
+		var radial := absf(float(slot.x) - center_x) + absf(float(slot.y) - center_y)
+
+		var score := radial * 14.0
+		if on_x_edge and on_y_edge:
+			score += 65.0  # True outer corner of the map
+		elif on_x_edge or on_y_edge:
+			score += 35.0  # Outer perimeter edge of the map
+		else:
+			score -= 60.0  # Interior middle room — strongly rejected
+
+		if degree <= 1:
+			score += 38.0  # True dead-end vault room
+		elif degree == 2:
+			score += 18.0  # Corner two-door room
+		else:
+			score -= 28.0  # Busy 3/4-door crossroads
+
+		if not main_path_rooms.has(r):
+			score += 24.0
+		if dist_start < 2:
+			score -= 45.0
+		else:
+			score += float(mini(dist_start, 6)) * 4.0
+
+		scores[r] = score
+		if score > best_score:
+			best_score = score
+
+	# Pick randomly among the top secluded corner candidates so seeds still vary.
+	var top_picks: Array[int] = []
+	for r in candidates:
+		if float(scores[r]) >= best_score - 18.0:
+			top_picks.append(r)
+	_shuffle(top_picks, rng)
+	return top_picks[0] if not top_picks.is_empty() else candidates[0]
+
+
+## Places the Safe strictly in one of the 4 outer corners of its small 5x5 room
+## (preferring top-left corner first so top-right stays free if a camera mounts there).
+func _pick_safe_corner_cell(room_idx: int, rng: RandomNumberGenerator) -> Vector2i:
+	var slots := grid.get_room_slot_group(room_idx)
+	if slots.is_empty():
+		return Vector2i(-1, -1)
+	var g := grid.get_slot_guide(slots[0])
+	var back_corners: Array[Vector2i] = [Vector2i(g.x - 2, g.y - 2)]
+	var other_corners: Array[Vector2i] = [
+		Vector2i(g.x - 2, g.y + 2),
+		Vector2i(g.x + 2, g.y + 2),
+		Vector2i(g.x + 2, g.y - 2),
+	]
+	_shuffle(other_corners, rng)
+	for c in back_corners + other_corners:
+		if grid.is_in_room(c) and grid.can_occupy(c) and not grid.is_guide(c):
+			grid.set_prop(c, true)
+			if _grid_stays_connected():
+				return c
+			grid.set_prop(c, false)
+	return Vector2i(-1, -1)
+
+
+## Spawns a capped, day-scaled random number of Minor Treasure rooms (S56).
+func _spawn_minor_treasures(day_seed: int, day: int) -> void:
+	if grid == null or get_tree().current_scene == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed ^ 0x3C6EF372
+	var min_count := 1
+	var max_count := 2
+	if day >= 7:
+		min_count = 3
+		max_count = 5
+	elif day >= 5:
+		min_count = 2
+		max_count = 4
+	elif day >= 3:
+		min_count = 2
+		max_count = 3
+	var target_count := rng.randi_range(min_count, max_count)
+	var candidates: Array[int] = []
+	for r in range(grid.room_count()):
+		if r == grid.entrance_room or r == grid.exit_room or r == safe_room_index:
+			continue
+		candidates.append(r)
+	_shuffle(candidates, rng)
+	var min_reward := 180 + (day - 1) * 75
+	var max_reward := 320 + (day - 1) * 120
+	for r in candidates:
+		if minor_treasure_rooms.size() >= target_count:
+			break
+		var cell := _pick_treasure_cell_in_room(r, false, rng)
+		if cell == Vector2i(-1, -1):
+			continue
+		var reward := int(round(float(rng.randi_range(min_reward, max_reward)) / 10.0)) * 10
+		var pallet := MINOR_TREASURE.instantiate() as MinorTreasure
+		if pallet == null:
+			continue
+		get_tree().current_scene.add_child(pallet)
+		pallet.z_index = 0
+		pallet.setup(r, cell, reward)
+		minor_treasure_rooms.append(r)
+		spawned_props.append(pallet)
+
+
+func _pick_treasure_cell_in_room(room_idx: int, prefer_upper: bool, rng: RandomNumberGenerator) -> Vector2i:
+	var slots := grid.get_room_slot_group(room_idx)
+	if slots.is_empty():
+		return Vector2i(-1, -1)
+	var slot := slots[0]
+	var g := grid.get_slot_guide(slot)
+	var offsets: Array[Vector2i] = []
+	if prefer_upper:
+		offsets = [
+			Vector2i(-1, -2), Vector2i(1, -2),
+			Vector2i(-2, -1), Vector2i(2, -1),
+			Vector2i(-1, -1), Vector2i(1, -1),
+		]
+	else:
+		offsets = [
+			Vector2i(-1, -1), Vector2i(1, -1),
+			Vector2i(-1, 1), Vector2i(1, 1),
+			Vector2i(-2, -1), Vector2i(2, 1),
+		]
+	_shuffle(offsets, rng)
+	for off in offsets:
+		var c := g + off
+		if grid.is_in_room(c) and grid.can_occupy(c) and not grid.is_guide(c):
+			grid.set_prop(c, true)
+			if _grid_stays_connected():
+				return c
+			grid.set_prop(c, false)
+	return Vector2i(-1, -1)
 
 
 func _spawn_slot_machines(day_seed: int) -> void:
@@ -680,6 +1335,9 @@ func _spawn_slot_machines(day_seed: int) -> void:
 		if placed >= rows_to_place:
 			break
 		if _contains(room, grid.entrance) or _contains(room, grid.exit):
+			continue
+		var room_idx := grid.room_at_cell(room.position)
+		if room_idx == safe_room_index or minor_treasure_rooms.has(room_idx):
 			continue
 		var count := mini(
 			rng.randi_range(MACHINES_PER_ROW_MIN, MACHINES_PER_ROW_MAX), room.size.x - 2)
@@ -742,20 +1400,67 @@ func _spawn_reinforcement_if_due() -> void:
 
 
 ## Distinct zones for the NPCs, far enough not to see the player at the start.
+## Biases patrol spawns moderately near the Safe and Minor Treasures (S56, S57).
 func _pick_npc_zones(rng: RandomNumberGenerator, count: int) -> Array[int]:
 	var result: Array[int] = []
-	var candidates: Array[int] = []
+	if count <= 0:
+		return result
+	var valid: Array[int] = []
 	for i in range(grid.zone_count()):
 		if grid.find_zone_path(grid.entrance_zone, i).size() >= MIN_GUARD_DISTANCE:
-			candidates.append(i)
-	_shuffle(candidates, rng)
-	for i in range(mini(count, candidates.size())):
-		result.append(candidates[i])
+			valid.append(i)
+	_shuffle(valid, rng)
+	if valid.is_empty():
+		return result
+
+	# Progressive Safe guard: ~75% chance on Day 2+ that 1 guard patrols 1-2 steps from the Safe
+	# (never starting right inside the Safe zone so approaching is fair).
+	if safe_room_index >= 0 and rng.randf() < 0.75:
+		var safe_zones := grid.get_room_zones(safe_room_index)
+		var near_safe: Array[int] = []
+		for z in valid:
+			if safe_zones.has(z):
+				continue
+			for sz in safe_zones:
+				var d := grid.find_zone_path(z, sz).size()
+				if d >= 1 and d <= 2:
+					near_safe.append(z)
+					break
+		_shuffle(near_safe, rng)
+		if not near_safe.is_empty():
+			result.append(near_safe[0])
+
+	# Moderate Minor Treasure patrol bias (~55% chance to patrol 1-2 steps from a gold room).
+	if result.size() < count and not minor_treasure_rooms.is_empty() and rng.randf() < 0.55:
+		var near_gold: Array[int] = []
+		for z in valid:
+			if result.has(z):
+				continue
+			var z_room := grid.get_zone_room(z)
+			for gr in minor_treasure_rooms:
+				if z_room == gr:
+					continue
+				for gz in grid.get_room_zones(gr):
+					var d := grid.find_zone_path(z, gz).size()
+					if d >= 1 and d <= 2:
+						near_gold.append(z)
+						break
+				if near_gold.has(z):
+					break
+		_shuffle(near_gold, rng)
+		if not near_gold.is_empty():
+			result.append(near_gold[0])
+
+	for z in valid:
+		if result.size() >= count:
+			break
+		if not result.has(z):
+			result.append(z)
 	return result
 
 
-## Spawns the cameras and motion detectors of [param day], one per zone and
-## never in the entrance or the exit (S43-S45).
+## Spawns the cameras and doorway detectors of [param day], moderately prioritizing
+## approaches to the Safe and Minor Treasures without over-stacking them (S43-S45, S56, S57).
 func _spawn_security_devices(day_seed: int, day: int) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
@@ -763,13 +1468,47 @@ func _spawn_security_devices(day_seed: int, day: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x2545F491
 	var amounts := SecuritySchedule.for_day(day)
-	var candidates: Array[int] = []
+	var guard_near_safe := false
+	if safe_room_index >= 0:
+		for npc_node in spawned_npcs:
+			var guard := npc_node as StalkerNpc
+			if guard == null:
+				continue
+			for sz in grid.get_room_zones(safe_room_index):
+				var d := grid.find_zone_path(guard.current_zone, sz).size()
+				if d >= 1 and d <= 1:
+					guard_near_safe = true
+					break
+
+	# Order camera candidates: adjacent approach rooms to the Safe / Minor Treasures first
+	# (avoiding placing a camera directly inside the Safe room when a guard is already next door).
+	var priority_cam_zones: Array[int] = []
+	var regular_cam_zones: Array[int] = []
+	var treasure_neighbor_rooms: Dictionary = {}
+	if safe_room_index >= 0:
+		for nr in grid.get_room_neighbors(safe_room_index):
+			treasure_neighbor_rooms[nr] = true
+		if not guard_near_safe and day >= 5 and rng.randf() < 0.4:
+			treasure_neighbor_rooms[safe_room_index] = true
+	for gr in minor_treasure_rooms:
+		if rng.randf() < 0.5:
+			for nr in grid.get_room_neighbors(gr):
+				treasure_neighbor_rooms[nr] = true
+
 	for i in range(grid.zone_count()):
-		if not grid.is_endpoint_zone(i):
-			candidates.append(i)
-	_shuffle(candidates, rng)
-	# A camera always watches its whole room (S51): one per room, leaving a way
-	# around them, and no motion detectors under a camera.
+		if grid.is_endpoint_zone(i):
+			continue
+		var z_room := grid.get_zone_room(i)
+		if z_room == safe_room_index and guard_near_safe:
+			continue
+		if treasure_neighbor_rooms.has(z_room):
+			priority_cam_zones.append(i)
+		else:
+			regular_cam_zones.append(i)
+	_shuffle(priority_cam_zones, rng)
+	_shuffle(regular_cam_zones, rng)
+	var candidates := priority_cam_zones + regular_cam_zones
+
 	var camera_zones: Array[int] = []
 	var filmed_zones: Array[int] = []
 	for zone_index in candidates:
@@ -781,16 +1520,11 @@ func _spawn_security_devices(day_seed: int, day: int) -> void:
 		if _exit_reachable_avoiding(filmed):
 			camera_zones.append(zone_index)
 			filmed_zones = filmed
-	var detector_zones: Array[int] = []
-	for zone_index in candidates:
-		if detector_zones.size() >= int(amounts["detectors"]):
-			break
-		if not filmed_zones.has(zone_index):
-			detector_zones.append(zone_index)
 	for zone_index in camera_zones:
 		_spawn_device(SECURITY_CAMERA, zone_index, rng)
-	for zone_index in detector_zones:
-		_spawn_device(MOTION_DETECTOR, zone_index, rng)
+	var detector_doors := _pick_detector_doorways(rng, int(amounts["detectors"]), filmed_zones)
+	for door in detector_doors:
+		_spawn_doorway_detector(door.x, door.y, rng)
 
 
 func _spawn_device(device_scene: PackedScene, zone_index: int, rng: RandomNumberGenerator) -> void:
@@ -799,6 +1533,270 @@ func _spawn_device(device_scene: PackedScene, zone_index: int, rng: RandomNumber
 	device.player_spotted.connect(player_spotted.emit)
 	device.setup(zone_index, rng)
 	spawned_devices.append(device)
+
+
+func _spawn_doorway_detector(zone_a: int, zone_b: int, rng: RandomNumberGenerator) -> void:
+	var detector := MOTION_DETECTOR.instantiate() as MotionDetector
+	if detector == null:
+		return
+	get_tree().current_scene.add_child(detector)
+	detector.player_spotted.connect(player_spotted.emit)
+	detector.setup_doorway(zone_a, zone_b, rng)
+	spawned_devices.append(detector)
+
+
+## Picks up to [param count] inter-room doorways for metal-detector arches (S53),
+## avoiding entrance/exit rooms and camera rooms whenever possible.
+func _pick_detector_doorways(rng: RandomNumberGenerator, count: int, filmed_zones: Array[int]) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	if count <= 0:
+		return result
+	var preferred: Array[Vector2i] = []
+	var fallback: Array[Vector2i] = []
+	var seen_edges: Dictionary = {}
+	for z_a in range(grid.zone_count()):
+		var room_a := grid.get_zone_room(z_a)
+		for z_b in grid.get_zone_neighbors(z_a):
+			var room_b := grid.get_zone_room(z_b)
+			if room_a == room_b:
+				continue
+			var edge := Vector2i(mini(z_a, z_b), maxi(z_a, z_b))
+			if seen_edges.has(edge):
+				continue
+			seen_edges[edge] = true
+			var touches_endpoint := grid.is_endpoint_zone(edge.x) or grid.is_endpoint_zone(edge.y)
+			var touches_camera := filmed_zones.has(edge.x) or filmed_zones.has(edge.y)
+			if not touches_endpoint and not touches_camera:
+				preferred.append(edge)
+			elif not (grid.is_endpoint_zone(edge.x) and grid.is_endpoint_zone(edge.y)):
+				fallback.append(edge)
+	_shuffle(preferred, rng)
+	_shuffle(fallback, rng)
+	# Moderately bias 1 doorway arch onto a Safe or Minor Treasure entrance (~60%).
+	var treasure_edges: Array[Vector2i] = []
+	var other_preferred: Array[Vector2i] = []
+	for edge in preferred:
+		var ra := grid.get_zone_room(edge.x)
+		var rb := grid.get_zone_room(edge.y)
+		var touches_treasure := (ra == safe_room_index or rb == safe_room_index \
+			or minor_treasure_rooms.has(ra) or minor_treasure_rooms.has(rb))
+		if touches_treasure and rng.randf() < 0.6:
+			treasure_edges.append(edge)
+		else:
+			other_preferred.append(edge)
+	var all_edges := treasure_edges + other_preferred + fallback
+	var used_rooms: Dictionary = {}
+	var chosen_edges: Dictionary = {}
+	# First pass: spread arches across distinct rooms so one tiny room doesn't get walled in.
+	for edge in all_edges:
+		if result.size() >= count:
+			break
+		var ra := grid.get_zone_room(edge.x)
+		var rb := grid.get_zone_room(edge.y)
+		if used_rooms.has(ra) or used_rooms.has(rb):
+			continue
+		used_rooms[ra] = true
+		used_rooms[rb] = true
+		chosen_edges[edge] = true
+		result.append(edge)
+	# Second pass if the board has fewer spread-out rooms than requested detectors.
+	for edge in all_edges:
+		if result.size() >= count:
+			break
+		if not chosen_edges.has(edge):
+			chosen_edges[edge] = true
+			result.append(edge)
+	return result
+
+
+## Spawns 0..2 breakable pot rooms on days > 4 (S54).
+func _spawn_breakable_pot_rooms(day_seed: int, day: int) -> void:
+	if day <= POT_ROOM_MIN_DAY_EXCLUSIVE or get_tree().current_scene == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed ^ 0x4CF5AD43
+	var target_count := rng.randi_range(0, POT_ROOM_MAX_PER_LEVEL)
+	if target_count <= 0:
+		return
+	var camera_rooms: Dictionary = {}
+	for device in spawned_devices:
+		var cam := device as SecurityCamera
+		if cam != null:
+			camera_rooms[cam.room_index] = true
+	var slot_rooms: Dictionary = {}
+	for node in get_tree().get_nodes_in_group("slot_machine_spawn"):
+		var prop := node as Node2D
+		if prop != null and is_instance_valid(prop):
+			var r := grid.room_at_world(prop.global_position)
+			if r >= 0:
+				slot_rooms[r] = true
+	var preferred_rooms: Array[int] = []
+	var fallback_rooms: Array[int] = []
+	for room_idx in range(grid.room_count()):
+		if room_idx == grid.entrance_room or room_idx == grid.exit_room:
+			continue
+		if room_idx == safe_room_index or minor_treasure_rooms.has(room_idx):
+			continue
+		if camera_rooms.has(room_idx):
+			continue
+		if not slot_rooms.has(room_idx):
+			preferred_rooms.append(room_idx)
+		else:
+			fallback_rooms.append(room_idx)
+	_shuffle(preferred_rooms, rng)
+	_shuffle(fallback_rooms, rng)
+	var pool := preferred_rooms + fallback_rooms
+	for i in range(mini(target_count, pool.size())):
+		var zones := grid.get_room_zones(pool[i])
+		if not zones.is_empty():
+			_spawn_device(BREAKABLE_POT_ROOM, zones[0], rng)
+
+
+## Populates non-endpoint rooms with the 4 allowed casino props placed strictly along
+## outer corners and outer perimeter side walls (never in the room center, S55).
+func _spawn_casino_decorations(day_seed: int) -> void:
+	if grid == null or get_tree().current_scene == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed ^ 0x6C8E9CF5
+	var skip_rooms: Dictionary = {
+		grid.entrance_room: true,
+		grid.exit_room: true,
+	}
+	if safe_room_index >= 0:
+		skip_rooms[safe_room_index] = true
+	for gr in minor_treasure_rooms:
+		skip_rooms[gr] = true
+	var camera_corner_cells: Dictionary = {}
+	for device in spawned_devices:
+		if device is BreakablePotRoom:
+			skip_rooms[(device as BreakablePotRoom).room_index] = true
+		elif device is SecurityCamera:
+			var cam_rect := grid.get_room_rect((device as SecurityCamera).room_index)
+			camera_corner_cells[Vector2i(cam_rect.end.x - 1, cam_rect.position.y)] = true
+			camera_corner_cells[Vector2i(cam_rect.end.x - 2, cam_rect.position.y)] = true
+	for node in get_tree().get_nodes_in_group("slot_machine_spawn"):
+		var prop := node as Node2D
+		if prop != null and is_instance_valid(prop):
+			var r := grid.room_at_world(prop.global_position)
+			if r >= 0:
+				skip_rooms[r] = true
+
+	for room_idx in range(grid.room_count()):
+		if skip_rooms.has(room_idx):
+			continue
+		if rng.randf() > DECOR_ROOM_CHANCE:
+			continue
+		_decorate_casino_room(room_idx, rng, camera_corner_cells)
+
+
+func _decorate_casino_room(room_idx: int, rng: RandomNumberGenerator, blocked_cells: Dictionary) -> void:
+	var slots := grid.get_room_slot_group(room_idx)
+	if slots.is_empty():
+		return
+	var room_rect := grid.get_room_rect(room_idx)
+	var guide_xs: Dictionary = {}
+	var guide_ys: Dictionary = {}
+	for s in slots:
+		var g := grid.get_slot_guide(s)
+		guide_xs[g.x] = true
+		guide_ys[g.y] = true
+
+	var top_wall_cells: Array[Vector2i] = []
+	var corner_cells: Array[Vector2i] = []
+	var side_wall_cells: Array[Vector2i] = []
+
+	for y in range(room_rect.position.y, room_rect.end.y):
+		for x in range(room_rect.position.x, room_rect.end.x):
+			var is_left_or_right := (x == room_rect.position.x or x == room_rect.end.x - 1)
+			var is_top_or_bottom := (y == room_rect.position.y or y == room_rect.end.y - 1)
+			# Strictly perimeter edges and outer corners — never interior/center cells.
+			if not is_left_or_right and not is_top_or_bottom:
+				continue
+			# Never align with any movement guide row or column so centers & door lines stay clear.
+			if guide_xs.has(x) or guide_ys.has(y):
+				continue
+			var cell := Vector2i(x, y)
+			if not _can_place_perimeter_decor(cell, room_rect, blocked_cells):
+				continue
+			if is_left_or_right and is_top_or_bottom:
+				corner_cells.append(cell)
+				if y == room_rect.position.y:
+					top_wall_cells.append(cell)
+			elif y == room_rect.position.y:
+				top_wall_cells.append(cell)
+			else:
+				side_wall_cells.append(cell)
+
+	_shuffle(top_wall_cells, rng)
+	_shuffle(corner_cells, rng)
+	_shuffle(side_wall_cells, rng)
+	var edge_pool := corner_cells + side_wall_cells
+	var upper_or_edge := top_wall_cells + edge_pool
+	if upper_or_edge.is_empty():
+		return
+
+	var is_big := slots.size() > 1
+	var theme := 3 if (is_big and rng.randf() < 0.6) else rng.randi_range(0, 2)
+	var placed: Dictionary = {}
+
+	match theme:
+		0: # Roulette & Lucky Dice corners
+			_try_place_decor(edge_pool, placed, TEX_ROULETTE, Vector2(0, -2), 0.48, rng.randf() < 0.5)
+			if rng.randf() < 0.7:
+				_try_place_decor(edge_pool, placed, TEX_LUCKY_DICE, Vector2(0, -4), 0.48, false)
+		1: # Blackjack & Jackpot side parlor
+			_try_place_decor(edge_pool, placed, TEX_BLACKJACK, Vector2(0, -2), 0.48, rng.randf() < 0.5)
+			if not top_wall_cells.is_empty() and rng.randf() < 0.65:
+				_try_place_decor(top_wall_cells, placed, TEX_JACKPOT_WHEEL, Vector2(0, -6), 0.48, false)
+		2: # Jackpot Wheel & Lucky Dice showcase
+			_try_place_decor(upper_or_edge, placed, TEX_JACKPOT_WHEEL, Vector2(0, -6), 0.48, false)
+			_try_place_decor(edge_pool, placed, TEX_LUCKY_DICE, Vector2(0, -4), 0.48, false)
+		3: # Grand gaming perimeter (merged rooms)
+			_try_place_decor(edge_pool, placed, TEX_ROULETTE, Vector2(0, -2), 0.48, false)
+			_try_place_decor(edge_pool, placed, TEX_BLACKJACK, Vector2(0, -2), 0.48, true)
+			_try_place_decor(upper_or_edge, placed, TEX_JACKPOT_WHEEL, Vector2(0, -6), 0.48, false)
+			_try_place_decor(edge_pool, placed, TEX_LUCKY_DICE, Vector2(0, -4), 0.48, false)
+
+
+func _can_place_perimeter_decor(cell: Vector2i, room_rect: Rect2i, blocked_cells: Dictionary) -> bool:
+	if blocked_cells.has(cell) or not grid.can_occupy(cell) or grid.is_guide(cell):
+		return false
+	# Keep at least 2 cells away from any carved doorway outside room_rect.
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			if absi(dx) + absi(dy) > 2:
+				continue
+			var neighbor := cell + Vector2i(dx, dy)
+			if not room_rect.has_point(neighbor) and grid.is_walkable(neighbor):
+				return false
+	return true
+
+
+func _try_place_decor(candidates: Array[Vector2i], placed: Dictionary, tex: Texture2D,
+		sprite_offset: Vector2, sprite_scale: float, flip: bool) -> bool:
+	for cell in candidates:
+		if placed.has(cell):
+			continue
+		# Keep at least 2 tiles between furniture pieces so rooms stay airy.
+		var too_close := false
+		for other: Vector2i in placed.keys():
+			if absi(other.x - cell.x) + absi(other.y - cell.y) < 2:
+				too_close = true
+				break
+		if too_close:
+			continue
+		var decor := CASINO_DECOR.instantiate() as CasinoDecor
+		if decor == null:
+			return false
+		get_tree().current_scene.add_child(decor)
+		decor.z_index = 0
+		decor.global_position = grid.cell_to_world(cell)
+		decor.setup(tex, sprite_offset, sprite_scale, flip)
+		spawned_props.append(decor)
+		placed[cell] = true
+		return true
+	return false
 
 
 ## True when the exit can be reached without crossing any of [param blocked].
@@ -933,7 +1931,8 @@ func _place_actors(day_seed: int) -> void:
 	# Any other interactive prop keeps its random room-cell placement.
 	for prop_node in get_tree().get_nodes_in_group("interactive"):
 		var prop := prop_node as Node2D
-		if prop == null or prop.is_in_group("slot_machine_spawn"):
+		if prop == null or prop.is_in_group("slot_machine_spawn") \
+				or prop.is_in_group("safe_treasure") or prop.is_in_group("minor_treasure"):
 			continue
 		var cell := _pick_prop_cell(used, grid.entrance, 2, rng)
 		if cell == Vector2i(-1, -1):

@@ -1,18 +1,11 @@
 extends Control
-## Visual Black-Market / Invest phase mockup screen shown between days in F5
-## (GDD 5.4, 5.6, 9.1 / S38). Displays available run funds, 3 illustrated perk
-## offer cards (purchasable for the next heist), a 3-slot Next-Heist Loadout
-## mockup rack, and plays SongShop.mp3.
-
-const PERK_EXTRA_MOVE: HabilidadData = preload("res://Resources/skills/movimiento_extra.tres")
-const PERK_SILENT_STEP: HabilidadData = preload("res://Resources/skills/paso_silencioso.tres")
-const PERK_LUCKY: HabilidadData = preload("res://Resources/skills/que_suertudo.tres")
+## Black-Market / Invest phase screen shown between days in F5 (GDD 5.4, 5.6, 9.1 / S38, S58).
+## Offers 3 random tactical gadgets from the 10-item ShopCatalog at fixed medium
+## prices, displays the player's real 3-slot Next-Heist Loadout rack, and plays SongShop.mp3.
 
 const ICON_COIN: Texture2D = preload("res://Textures/Icons/icon_coin_purse.png")
 const ICON_SAFE_OPEN: Texture2D = preload("res://Textures/Security/SafeOpen.png")
-const ICON_PICK: Texture2D = preload("res://Textures/Icons/icon_hook_pick.png")
-const ICON_WRENCH: Texture2D = preload("res://Textures/Icons/icon_tension_wrench.png")
-const ICON_LATCH: Texture2D = preload("res://Textures/Icons/icon_door_latch.png")
+const ICON_EMPTY_SLOT: Texture2D = preload("res://Textures/Icons/icon_bobby_pin.png")
 const SFX_CHIPS: AudioStream = preload("res://Sounds/Effects/CasinoSoundEffects/chips-handle-1.ogg")
 
 var _offers: Array[Dictionary] = []
@@ -35,28 +28,11 @@ var _time: float = 0.0
 func _ready() -> void:
 	if get_tree().paused:
 		get_tree().paused = false
-	_offers = [
-		{
-			"data": PERK_EXTRA_MOVE,
-			"name_key": "PERK_EXTRA_MOVE_NAME",
-			"desc_key": "PERK_EXTRA_MOVE_DESC",
-			"badge_key": "+1 MOVE",
-		},
-		{
-			"data": PERK_SILENT_STEP,
-			"name_key": "PERK_SILENT_STEP_NAME",
-			"desc_key": "PERK_SILENT_STEP_DESC",
-			"badge_text_es": "-1 VISIÓN",
-			"badge_text_en": "-1 VISION",
-		},
-		{
-			"data": PERK_LUCKY,
-			"name_key": "PERK_LUCKY_NAME",
-			"desc_key": "PERK_LUCKY_DESC",
-			"badge_text_es": "x3 SUERTE",
-			"badge_text_en": "x3 LUCK",
-		},
-	]
+	var visit_seed := 0
+	if RunManager.run_seed != 0:
+		visit_seed = RunManager.run_seed ^ (maxi(RunManager.day, 1) * 0x517CC1B7)
+	_offers = ShopCatalog.pick_random_offers(3, GameManager.inventory, visit_seed)
+
 	_buy_sfx = AudioStreamPlayer.new()
 	_buy_sfx.stream = SFX_CHIPS
 	_buy_sfx.volume_db = -5.0
@@ -71,6 +47,8 @@ func _ready() -> void:
 		_music_player.finished.connect(_on_music_finished)
 		_music_player.play()
 	RunManager.money_changed.connect(_on_money_changed)
+	if not GameManager.inventory_changed.is_connected(_refresh_all):
+		GameManager.inventory_changed.connect(_refresh_all)
 	UiSettings.locale_changed.connect(_on_locale_changed)
 	_refresh_all()
 
@@ -101,7 +79,6 @@ func _draw() -> void:
 	var s := size
 	draw_rect(Rect2(Vector2.ZERO, s), Color(0.045, 0.04, 0.065, 1.0))
 
-	# Subtle warm gold grid
 	var step := 36.0
 	var drift := fmod(_time * 6.0, step)
 	var grid_col := Color(0.45, 0.34, 0.14, 0.1)
@@ -114,7 +91,6 @@ func _draw() -> void:
 		draw_line(Vector2(0, y), Vector2(s.x, y), grid_col, 1.0)
 		y += step
 
-	# Soft overhead dealer lamp cone
 	var lamp_origin := Vector2(s.x * 0.5, -40.0)
 	var cone := PackedVector2Array([
 		lamp_origin,
@@ -123,7 +99,6 @@ func _draw() -> void:
 	])
 	draw_colored_polygon(cone, Color(1.0, 0.8, 0.28, 0.045))
 
-	# Gold corner frame
 	var pad := 12.0
 	var br := 24.0
 	draw_rect(Rect2(pad, pad, s.x - pad * 2.0, s.y - pad * 2.0), Color(0.55, 0.44, 0.18, 0.32), false, 1.5)
@@ -138,16 +113,16 @@ func _draw() -> void:
 	draw_line(Vector2(s.x - pad, s.y - pad), Vector2(s.x - pad, s.y - pad - br), c, 3.0)
 
 
-## Attempts to purchase perk offer [param index] with RunManager.money.
+## Attempts to purchase gadget offer [param index] with RunManager.money.
 func buy_offer(index: int) -> bool:
 	if index < 0 or index >= _offers.size():
 		return false
 	var perk: HabilidadData = _offers[index]["data"] as HabilidadData
-	if perk == null or GameManager.is_skill_queued(perk.id):
+	if perk == null or not GameManager.can_add_inventory_item(perk.id):
 		return false
 	if not RunManager.spend(perk.precio):
 		return false
-	GameManager.queue_skill_for_next_day(perk.id)
+	GameManager.add_inventory_item(perk.id)
 	if _buy_sfx != null:
 		_buy_sfx.play()
 	_refresh_all()
@@ -199,7 +174,6 @@ func _build_ui() -> void:
 	_recap_label = UiSettings.make_label("", 14, Color(0.82, 0.88, 0.94), 3)
 	sub_row.add_child(_recap_label)
 
-	# Wallet chip
 	var wallet_panel := PanelContainer.new()
 	wallet_panel.add_theme_stylebox_override(
 		"panel",
@@ -220,7 +194,7 @@ func _build_ui() -> void:
 	_offers_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root_vbox.add_child(_offers_header_label)
 
-	# --- 3. Three Illustrated Black-Market Cards ---
+	# --- 3. Three Random Black-Market Gadget Cards ---
 	var cards_hbox := HBoxContainer.new()
 	cards_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cards_hbox.add_theme_constant_override("separation", 16)
@@ -244,7 +218,7 @@ func _build_ui() -> void:
 
 		var art_frame := PanelContainer.new()
 		art_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		art_frame.custom_minimum_size = Vector2(0, 130)
+		art_frame.custom_minimum_size = Vector2(0, 124)
 		art_frame.add_theme_stylebox_override(
 			"panel",
 			UiSettings.make_panel_style(Color(0.04, 0.05, 0.08, 0.96), Color(0.95, 0.78, 0.25, 0.65), 10, 10, 3))
@@ -256,13 +230,14 @@ func _build_ui() -> void:
 		art_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		art_frame.add_child(art_holder)
 
-		var art_tex := _make_icon(perk_data.icono, Vector2(90, 118))
+		var art_tex := _make_icon(perk_data.icono, Vector2(78, 96))
 		art_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		art_tex.offset_bottom = -22
 		art_holder.add_child(art_tex)
 
-		var badge_lbl := UiSettings.make_display_label("", 18, Color.WHITE, 4)
-		badge_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-		badge_lbl.offset_top = 80
+		var badge_lbl := UiSettings.make_display_label("", 18, UiSettings.ACCENT_CYAN, 4)
+		badge_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		badge_lbl.offset_top = -24
 		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		art_holder.add_child(badge_lbl)
@@ -274,7 +249,7 @@ func _build_ui() -> void:
 		var desc_lbl := UiSettings.make_label("", 14, Color(0.84, 0.9, 0.96), 3)
 		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.custom_minimum_size = Vector2(0, 42)
+		desc_lbl.custom_minimum_size = Vector2(0, 44)
 		c_vbox.add_child(desc_lbl)
 
 		var buy_btn := UiSettings.make_button("", 16)
@@ -291,7 +266,7 @@ func _build_ui() -> void:
 			"buy_button": buy_btn,
 		})
 
-	# --- 4. Bottom Loadout Mockup Rack + Next Day CTA ---
+	# --- 4. Bottom Real 3-Slot Loadout Rack + Next Day CTA ---
 	var footer_panel := PanelContainer.new()
 	footer_panel.add_theme_stylebox_override(
 		"panel",
@@ -353,8 +328,11 @@ func _refresh_all() -> void:
 	var log := RunManager.run_log
 	_recap_label.text = tr("LAST HEIST: +$%d  ·  ERRORS: %d") % [log.stolen_value, log.errors.size()]
 	_funds_label.text = tr("AVAILABLE FUNDS: $%d") % RunManager.money
-	_offers_header_label.text = tr("DAILY BLACK-MARKET OFFERS")
-	_loadout_header_label.text = tr("NEXT HEIST LOADOUT  (3 SLOTS  ·  PROTOTYPE MOCKUP)")
+	_offers_header_label.text = tr("DAILY BLACK-MARKET OFFERS  (3 RANDOM TACTICAL GADGETS)")
+	_loadout_header_label.text = tr("EQUIPPED GADGETS FOR HEIST  (%d / %d SLOTS  ·  USE WITH [1]-[3])") % [
+		GameManager.inventory.size(), GameManager.MAX_INVENTORY_SLOTS]
+
+	var bag_full := GameManager.inventory.size() >= GameManager.MAX_INVENTORY_SLOTS
 
 	for i in range(_offers.size()):
 		var offer: Dictionary = _offers[i]
@@ -366,15 +344,11 @@ func _refresh_all() -> void:
 		var desc_lbl := widget["desc_label"] as Label
 		var btn := widget["buy_button"] as Button
 
-		if offer.has("badge_key"):
-			badge_lbl.text = tr(str(offer["badge_key"]))
-		else:
-			var is_es := UiSettings.current_locale == "es"
-			badge_lbl.text = str(offer["badge_text_es"] if is_es else offer["badge_text_en"])
+		badge_lbl.text = tr(str(offer.get("badge_key", "")))
 		name_lbl.text = tr(str(offer["name_key"]))
 		desc_lbl.text = tr(str(offer["desc_key"]))
 
-		var bought := GameManager.is_skill_queued(perk.id)
+		var bought := GameManager.has_inventory_item(perk.id)
 		var affordable := RunManager.money >= perk.precio
 		if bought:
 			btn.text = tr("ACQUIRED")
@@ -382,6 +356,12 @@ func _refresh_all() -> void:
 			card.add_theme_stylebox_override(
 				"panel",
 				UiSettings.make_panel_style(Color(0.07, 0.14, 0.11, 0.96), UiSettings.ACCENT_GREEN, 16, 14, 5))
+		elif bag_full:
+			btn.text = tr("LOADOUT FULL (3/3)")
+			btn.disabled = true
+			card.add_theme_stylebox_override(
+				"panel",
+				UiSettings.make_panel_style(Color(0.06, 0.08, 0.13, 0.95), UiSettings.PANEL_BORDER, 16, 14, 5))
 		elif affordable:
 			btn.text = tr("BUY  ·  $%d") % perk.precio
 			btn.disabled = false
@@ -409,30 +389,13 @@ func _rebuild_loadout_rack() -> void:
 	for child in _loadout_slots_box.get_children():
 		child.queue_free()
 
-	# Fill slots first with perks actually bought for tomorrow, then showcase mockup gadgets
-	var real_items: Array[Dictionary] = []
-	for offer in _offers:
-		var perk: HabilidadData = offer["data"] as HabilidadData
-		if GameManager.is_skill_queued(perk.id):
-			real_items.append({
-				"icon": perk.icono,
-				"title": tr(str(offer["name_key"])),
-				"tag": tr("READY FOR TOMORROW"),
-				"active": true,
-			})
-
-	var mockup_gadgets: Array[Dictionary] = [
-		{"icon": ICON_PICK, "title": tr("LOCKPICK KIT")},
-		{"icon": ICON_WRENCH, "title": tr("TENSION WRENCH")},
-		{"icon": ICON_LATCH, "title": tr("DOOR LATCH")},
-	]
-
-	for slot_idx in range(3):
+	for slot_idx in range(GameManager.MAX_INVENTORY_SLOTS):
 		var chip := PanelContainer.new()
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var is_real := slot_idx < real_items.size()
-		var border := UiSettings.ACCENT_GREEN if is_real else Color(0.28, 0.38, 0.5, 0.65)
-		var bg := Color(0.08, 0.15, 0.12, 0.95) if is_real else Color(0.05, 0.07, 0.1, 0.85)
+		var has_item := slot_idx < GameManager.inventory.size()
+		var spec: Dictionary = ShopCatalog.get_spec(GameManager.inventory[slot_idx]) if has_item else {}
+		var border := UiSettings.ACCENT_GREEN if has_item else Color(0.28, 0.38, 0.5, 0.65)
+		var bg := Color(0.08, 0.15, 0.12, 0.95) if has_item else Color(0.05, 0.07, 0.1, 0.85)
 		chip.add_theme_stylebox_override("panel", UiSettings.make_panel_style(bg, border, 10, 6, 3))
 
 		var hbox := HBoxContainer.new()
@@ -440,29 +403,29 @@ func _rebuild_loadout_rack() -> void:
 		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
 		chip.add_child(hbox)
 
-		var tex: Texture2D = real_items[slot_idx]["icon"] if is_real else mockup_gadgets[slot_idx]["icon"]
+		var tex: Texture2D = (spec.get("icon", ICON_EMPTY_SLOT) as Texture2D) if has_item else ICON_EMPTY_SLOT
 		var icon_node := _make_icon(tex, Vector2(24, 24))
-		if not is_real:
-			icon_node.modulate = Color(1, 1, 1, 0.55)
+		if not has_item:
+			icon_node.modulate = Color(1, 1, 1, 0.25)
 		hbox.add_child(icon_node)
 
 		var txt_vbox := VBoxContainer.new()
 		txt_vbox.add_theme_constant_override("separation", 0)
 		hbox.add_child(txt_vbox)
 
-		var item_title: String = str(real_items[slot_idx]["title"]) if is_real else str(mockup_gadgets[slot_idx]["title"])
-		var item_tag: String = str(real_items[slot_idx]["tag"]) if is_real else tr("PROTOTYPE")
+		var item_title := ("[%d] %s" % [slot_idx + 1, tr(str(spec.get("name_key", "")))]) if has_item else ("[%d] %s" % [slot_idx + 1, tr("FREE SLOT")])
+		var item_tag := tr("READY FOR TOMORROW") if has_item else tr("EMPTY")
 		var t_lbl := UiSettings.make_label(
 			item_title,
 			13,
-			UiSettings.ACCENT_GOLD if is_real else Color(0.76, 0.82, 0.9),
+			UiSettings.ACCENT_GOLD if has_item else Color(0.68, 0.74, 0.82),
 			3)
 		txt_vbox.add_child(t_lbl)
 
 		var s_lbl := UiSettings.make_label(
 			item_tag,
 			11,
-			UiSettings.ACCENT_GREEN if is_real else Color(0.52, 0.62, 0.72),
+			UiSettings.ACCENT_GREEN if has_item else Color(0.46, 0.54, 0.64),
 			2)
 		txt_vbox.add_child(s_lbl)
 

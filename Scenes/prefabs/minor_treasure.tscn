@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/interactive/minor_treasure.gd" id="1_treasure"]
+[ext_resource type="Texture2D" path="res://Textures/Treasure/gold_bullion_pallet.png" id="2_gold"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_gold"]
+size = Vector2(14, 14)
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_gold"]
+radius = 6.0
+
+[node name="MinorTreasure" type="StaticBody2D"]
+z_index = 0
+script = ExtResource("1_treasure")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture_filter = 1
+position = Vector2(0, -3)
+scale = Vector2(0.58, 0.58)
+texture = ExtResource("2_gold")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_gold")
+
+[node name="Area2D" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D"]
+shape = SubResource("CircleShape2D_gold")

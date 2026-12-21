@@ -202,6 +202,8 @@ func _format_error_breakdown(log: RunLog) -> String:
 			lines.append(tr("• Seen by a camera: x%d  (+%.1f)") % [c, total_w])
 		elif key == "motion_detected":
 			lines.append(tr("• Motion detector triggered: x%d  (+%.1f)") % [c, total_w])
+		elif key == "pot_broken":
+			lines.append(tr("• Broken vase: x%d  (+%.1f)") % [c, total_w])
 		else:
 			lines.append(tr("• Security incident (%s): x%d  (+%.1f)") % [key, c, total_w])
 	return "\n".join(lines)

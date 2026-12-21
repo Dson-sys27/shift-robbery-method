@@ -21,6 +21,8 @@ const COLOR_TURN_MARK := Color(1.0, 0.82, 0.25, 0.95)
 const COLOR_ENTRANCE := Color(0.35, 1.0, 0.52, 0.95)
 const COLOR_EXIT := Color(0.3, 0.92, 1.0, 0.95)
 const COLOR_SLOTS := Color(1.0, 0.8, 0.25, 0.95)
+const COLOR_SAFE := Color(1.0, 0.62, 0.18, 0.98)
+const COLOR_GOLD := Color(1.0, 0.88, 0.3, 0.96)
 const COLOR_PATROL_FILL := Color(1.0, 0.78, 0.18, 0.16)
 const COLOR_PATROL_BORDER := Color(1.0, 0.78, 0.18, 0.72)
 const COLOR_VISION_FILL := Color(1.0, 0.25, 0.22, 0.28)
@@ -560,6 +562,7 @@ func _draw_floor_overlay() -> void:
 	var cell_px := float(CasinoGrid.CELL_SIZE)
 
 	var slot_rooms := _get_slot_machine_room_counts()
+	var gold_rooms := _get_minor_treasure_rooms()
 	for room_idx in range(grid.room_count()):
 		var rect := _room_world_rect(grid, room_idx)
 		if room_idx == grid.entrance_room:
@@ -568,6 +571,12 @@ func _draw_floor_overlay() -> void:
 		elif room_idx == grid.exit_room:
 			_floor_layer.draw_rect(rect, Color(COLOR_EXIT, 0.14))
 			_floor_layer.draw_rect(rect.grow(-1.0), Color(COLOR_EXIT, 0.9), false, 2.0)
+		elif room_idx == GameManager.safe_room_index:
+			_floor_layer.draw_rect(rect, Color(COLOR_SAFE, 0.15))
+			_floor_layer.draw_rect(rect.grow(-1.0), Color(COLOR_SAFE, 0.92), false, 2.0)
+		elif gold_rooms.has(room_idx):
+			_floor_layer.draw_rect(rect, Color(COLOR_GOLD, 0.11))
+			_floor_layer.draw_rect(rect.grow(-1.0), Color(COLOR_GOLD, 0.8), false, 1.6)
 		elif slot_rooms.has(room_idx):
 			_floor_layer.draw_rect(rect, Color(COLOR_SLOTS, 0.1))
 			_floor_layer.draw_rect(rect.grow(-1.0), Color(COLOR_SLOTS, 0.72), false, 1.5)
@@ -700,6 +709,24 @@ func _draw_room_badges(grid: CasinoGrid) -> void:
 			11,
 			COLOR_SLOTS,
 			4)
+	if GameManager.safe_room_index >= 0 and GameManager.safe_room_index < grid.room_count():
+		var safe_rect := _room_world_rect(grid, GameManager.safe_room_index)
+		_draw_text(
+			self,
+			Vector2(safe_rect.get_center().x, safe_rect.position.y - 10.0) + bob,
+			tr("SAFE"),
+			12,
+			COLOR_SAFE,
+			4)
+	for room_idx in _get_minor_treasure_rooms().keys():
+		var g_rect := _room_world_rect(grid, int(room_idx))
+		_draw_text(
+			self,
+			Vector2(g_rect.get_center().x, g_rect.end.y + 11.0),
+			tr("GOLD"),
+			11,
+			COLOR_GOLD,
+			4)
 
 
 func _draw_dashed_rect(canvas: CanvasItem, rect: Rect2, color: Color, width: float, dash: float) -> void:
@@ -815,6 +842,15 @@ func _count_slot_machines_in_room(room_index: int) -> int:
 	return int(_get_slot_machine_room_counts().get(room_index, 0))
 
 
+func _get_minor_treasure_rooms() -> Dictionary:
+	var rooms: Dictionary = {}
+	for node in get_tree().get_nodes_in_group("minor_treasure"):
+		var pallet := node as MinorTreasure
+		if pallet != null and is_instance_valid(pallet) and pallet.room_index >= 0:
+			rooms[pallet.room_index] = true
+	return rooms
+
+
 func _count_route_danger_steps() -> int:
 	if planned_route.size() < 2:
 		return 0
@@ -823,15 +859,30 @@ func _count_route_danger_steps() -> int:
 		danger_zones[guard.current_zone] = true
 		for zone_idx in get_guard_patrol_zones(guard):
 			danger_zones[zone_idx] = true
+	var doorway_detectors: Array[MotionDetector] = []
 	for device in GameManager.spawned_devices:
-		danger_zones[device.zone_index] = true
 		var camera := device as SecurityCamera
 		if camera != null:
 			for zone_idx in camera.pan_zones + GameManager.grid.get_room_zones(camera.room_index):
 				danger_zones[zone_idx] = true
+			continue
+		var detector := device as MotionDetector
+		if detector != null:
+			doorway_detectors.append(detector)
+			continue
+		var pot_room := device as BreakablePotRoom
+		if pot_room != null and not pot_room.is_broken:
+			for zone_idx in GameManager.grid.get_room_zones(pot_room.room_index):
+				danger_zones[zone_idx] = true
 	var hits := 0
 	for i in range(1, planned_route.size()):
-		if danger_zones.has(planned_route[i]):
+		var step_flagged := danger_zones.has(planned_route[i])
+		if not step_flagged:
+			for detector in doorway_detectors:
+				if detector.crosses_doorway(planned_route[i - 1], planned_route[i]):
+					step_flagged = true
+					break
+		if step_flagged:
 			hits += 1
 	return hits
 
@@ -1063,7 +1114,7 @@ func _refresh_ui() -> void:
 		for device in GameManager.spawned_devices:
 			if device is SecurityCamera:
 				camera_count += 1
-			else:
+			elif device is MotionDetector:
 				detector_count += 1
 		var slot_count := get_tree().get_nodes_in_group("slot_machine_spawn").size()
 		_stats_label.text = tr("ROOMS %d  ·  GUARDS %d  ·  CAMERAS %d  ·  DETECTORS %d  ·  SLOTS %d") % [
@@ -1085,13 +1136,17 @@ func _refresh_ui() -> void:
 		_route_label.add_theme_color_override("font_color", COLOR_ROUTE)
 
 	var perks: PackedStringArray = []
+	for item_id in GameManager.inventory:
+		var spec := ShopCatalog.get_spec(item_id)
+		if not spec.is_empty():
+			perks.append(tr(str(spec["name_key"])))
 	if GameManager.has_skill("movimiento_extra"):
 		perks.append(tr("+1 MOVE"))
 	if GameManager.has_skill("paso_silencioso"):
 		perks.append(tr("GUARDS SEE 1 AREA"))
 	if GameManager.has_skill("que_suertudo"):
 		perks.append(tr("3x SLOTS LUCK"))
-	_perks_label.text = tr("PERKS: %s") % ", ".join(perks) if not perks.is_empty() else ""
+	_perks_label.text = tr("GADGETS: %s") % ", ".join(perks) if not perks.is_empty() else ""
 	_perks_label.visible = not perks.is_empty()
 
 	_start_button.text = tr("START HEIST [SPACE]")

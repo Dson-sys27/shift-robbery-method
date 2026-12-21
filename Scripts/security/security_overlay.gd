@@ -14,6 +14,8 @@ const COLOR_CHASE := Color(1.0, 0.25, 0.2)
 const COLOR_PLAYER := Color(0.4, 1.0, 0.5)
 const COLOR_CAMERA := Color(0.72, 0.5, 1.0)
 const COLOR_DETECTOR := Color(1.0, 0.45, 0.75)
+const COLOR_POTS := Color(1.0, 0.72, 0.28)
+const COLOR_STUNNED := Color(0.38, 0.92, 1.0)
 const COLOR_DEVICE_OFF := Color(0.6, 0.6, 0.65)
 const DEVICE_LABEL_SIZE := 11
 ## Rounds of notice before a reinforcement guard arrives (S46).
@@ -83,12 +85,17 @@ func _attach_tint_layer() -> void:
 func _on_player_spotted(npc: Node2D, _error_id: StringName, weight: float) -> void:
 	_flash = FLASH_TIME
 	if is_instance_valid(npc):
-		_floaters.append({
-			"pos": npc.global_position + ICON_OFFSET + Vector2(0, -16),
-			"text": tr("SPOTTED! +%.1f") % weight,
-			"color": COLOR_CHASE,
-			"age": 0.0,
-		})
+		add_floater(npc.global_position + ICON_OFFSET + Vector2(0, -16), tr("SPOTTED! +%.1f") % weight, COLOR_CHASE)
+
+
+## Spawns a rising world-space text popup (used for loot rewards and gadget feedback).
+func add_floater(world_pos: Vector2, text: String, color: Color) -> void:
+	_floaters.append({
+		"pos": world_pos,
+		"text": text,
+		"color": color,
+		"age": 0.0,
+	})
 
 
 func _on_player_captured(npc: Node2D) -> void:
@@ -108,6 +115,8 @@ func _guards() -> Array[StalkerNpc]:
 
 
 func _state_color(guard: StalkerNpc) -> Color:
+	if guard.is_stunned():
+		return COLOR_STUNNED
 	match guard.state:
 		StalkerNpc.AIState.CHASE:
 			return COLOR_CHASE
@@ -124,6 +133,8 @@ func _draw_tints() -> void:
 		return
 	_draw_device_tints(grid)
 	for guard in _guards():
+		if guard.is_stunned():
+			continue
 		var zone := grid.get_zone_rect(guard.current_zone)
 		if zone.size == Vector2i.ZERO:
 			continue
@@ -137,11 +148,13 @@ func _draw_tints() -> void:
 		_tint_layer.draw_rect(rect.grow(-TINT_BORDER * 0.5), Color(color, 0.9), false, TINT_BORDER)
 
 
-## Rooms covered by cameras (solid now, dashed next round) and detectors.
+## Rooms covered by cameras (solid now, dashed next round), doorway detectors and pot rooms.
 func _draw_device_tints(grid: CasinoGrid) -> void:
 	for device in GameManager.spawned_devices:
 		var camera := device as SecurityCamera
 		if camera != null:
+			if camera.is_disabled():
+				continue
 			_tint_rect(_cells_to_world(grid.get_room_rect(camera.room_index)), COLOR_CAMERA,
 				TINT_ALPHA_ALERT)
 			_tint_zone(grid, camera.get_pan_zone(), COLOR_CAMERA, TINT_ALPHA_ALERT)
@@ -149,10 +162,19 @@ func _draw_device_tints(grid: CasinoGrid) -> void:
 				_dash_zone(grid, camera.get_next_pan_zone(), COLOR_CAMERA)
 			continue
 		var detector := device as MotionDetector
-		if detector.is_active():
-			_tint_zone(grid, detector.zone_index, COLOR_DETECTOR, TINT_ALPHA_ALERT)
-		else:
-			_dash_zone(grid, detector.zone_index, COLOR_DETECTOR)
+		if detector != null:
+			if detector.is_disabled():
+				continue
+			var door_rect := _detector_door_world_rect(grid, detector)
+			if detector.is_active():
+				_tint_rect(door_rect, COLOR_DETECTOR, TINT_ALPHA_ALERT + 0.08)
+			else:
+				_dash_rect(door_rect, COLOR_DETECTOR)
+			continue
+		var pot_room := device as BreakablePotRoom
+		if pot_room != null and not pot_room.is_broken:
+			var room_rect := _cells_to_world(grid.get_room_rect(pot_room.room_index))
+			_dash_rect(room_rect, COLOR_POTS)
 
 
 func _zone_world_rect(grid: CasinoGrid, zone_index: int) -> Rect2:
@@ -177,50 +199,68 @@ func _tint_rect(rect: Rect2, color: Color, alpha: float) -> void:
 func _dash_zone(grid: CasinoGrid, zone_index: int, color: Color) -> void:
 	if zone_index < 0:
 		return
-	var rect := _zone_world_rect(grid, zone_index).grow(-TINT_BORDER * 0.5)
+	_dash_rect(_zone_world_rect(grid, zone_index), color)
+
+
+func _dash_rect(world_rect: Rect2, color: Color) -> void:
+	var rect := world_rect.grow(-TINT_BORDER * 0.5)
 	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y),
 		rect.end, Vector2(rect.position.x, rect.end.y)]
 	for i in range(4):
 		_tint_layer.draw_dashed_line(corners[i], corners[(i + 1) % 4], color, TINT_BORDER, 5.0)
 
 
+func _detector_door_world_rect(grid: CasinoGrid, detector: MotionDetector) -> Rect2:
+	if detector.door_cell != Vector2i(-1, -1):
+		return _cells_to_world(Rect2i(detector.door_cell, Vector2i.ONE)).grow(2.0)
+	return _zone_world_rect(grid, detector.zone_index)
+
+
 func _draw_devices(grid: CasinoGrid) -> void:
 	for device in GameManager.spawned_devices:
 		var pos := device.global_position
-		var area := _zone_world_rect(grid, device.zone_index)
-		var label_pos := Vector2(area.get_center().x, area.end.y - 16.0)
 		var camera := device as SecurityCamera
 		if camera != null:
-			area = _cells_to_world(grid.get_room_rect(camera.room_index))
-			label_pos = Vector2(area.get_center().x, area.end.y - 16.0)
-			_draw_camera(grid, camera, pos)
-			_draw_text(self, label_pos, tr("CAMERA"), DEVICE_LABEL_SIZE, COLOR_CAMERA, 4)
+			var area := _cells_to_world(grid.get_room_rect(camera.room_index))
+			var label_pos := Vector2(area.get_center().x, area.end.y - 16.0)
+			if camera.is_disabled():
+				_draw_text(self, label_pos, tr("CAMERA: OFF"), DEVICE_LABEL_SIZE, COLOR_DEVICE_OFF, 4)
+			else:
+				_draw_camera(grid, camera, pos)
+				_draw_text(self, label_pos, tr("CAMERA"), DEVICE_LABEL_SIZE, COLOR_CAMERA, 4)
 			continue
 		var detector := device as MotionDetector
-		var active := detector.is_active()
-		var color := COLOR_DETECTOR if active else COLOR_DEVICE_OFF
-		draw_circle(pos, 5.0, Color.BLACK)
-		draw_circle(pos, 3.5, color)
-		if active:
-			draw_arc(pos, 6.0 + 4.0 * fposmod(_time, 1.0), 0.0, TAU, 20, color, 1.0)
-		_draw_text(self, label_pos, tr("MOTION: ON") if active else tr("MOTION: OFF"),
-			DEVICE_LABEL_SIZE, color, 4)
-		_draw_text(self, label_pos + Vector2(0, 10),
-			tr("NEXT ROUND: ON") if detector.is_active_next_round() else tr("NEXT ROUND: OFF"),
-			DEVICE_LABEL_SIZE, Color.WHITE, 4)
+		if detector != null:
+			var arch_label_pos := pos + Vector2(0, 14.0)
+			if detector.is_disabled():
+				_draw_text(self, arch_label_pos, tr("MOTION: OFF"), DEVICE_LABEL_SIZE, COLOR_DEVICE_OFF, 4)
+				continue
+			var active := detector.is_active()
+			var color := COLOR_DETECTOR if active else COLOR_DEVICE_OFF
+			if active:
+				draw_arc(pos + Vector2(0, -4), 8.0 + 4.0 * fposmod(_time, 1.0), 0.0, TAU, 20, color, 1.2)
+			_draw_text(self, arch_label_pos, tr("MOTION: ON") if active else tr("MOTION: OFF"),
+				DEVICE_LABEL_SIZE, color, 4)
+			_draw_text(self, arch_label_pos + Vector2(0, 10),
+				tr("NEXT ROUND: ON") if detector.is_active_next_round() else tr("NEXT ROUND: OFF"),
+				DEVICE_LABEL_SIZE, Color.WHITE, 4)
+			continue
+		var pot_room := device as BreakablePotRoom
+		if pot_room != null and not pot_room.is_broken:
+			var room_area := _cells_to_world(grid.get_room_rect(pot_room.room_index))
+			var pot_label_pos := Vector2(room_area.get_center().x, room_area.end.y - 16.0)
+			_draw_text(self, pot_label_pos, tr("POTS"), DEVICE_LABEL_SIZE, COLOR_POTS, 4)
 
 
-## Camera body with a lens that points to the extra zone it watches.
+## Directional pointer from the camera sprite towards the extra zone it watches.
 func _draw_camera(grid: CasinoGrid, camera: SecurityCamera, pos: Vector2) -> void:
-	var dir := Vector2.DOWN
 	var pan_zone := camera.get_pan_zone()
-	if pan_zone >= 0:
-		dir = (grid.cell_to_world(grid.get_zone_center(pan_zone)) - pos).normalized()
+	if pan_zone < 0:
+		return
+	var dir := (grid.cell_to_world(grid.get_zone_center(pan_zone)) - pos).normalized()
 	var side := Vector2(-dir.y, dir.x)
-	draw_circle(pos, 6.0, Color.BLACK)
-	draw_circle(pos, 4.5, COLOR_CAMERA)
 	draw_colored_polygon(PackedVector2Array([
-		pos + dir * 13.0, pos + dir * 5.0 + side * 4.0, pos + dir * 5.0 - side * 4.0]), COLOR_CAMERA)
+		pos + dir * 18.0, pos + dir * 10.0 + side * 4.5, pos + dir * 10.0 - side * 4.5]), COLOR_CAMERA)
 
 
 func _draw() -> void:
@@ -236,12 +276,15 @@ func _draw() -> void:
 			var radius := 11.0 + 2.0 * sin(_time * 8.0)
 			_draw_ellipse(pos + Vector2(0, 4), radius, color)
 		var icon := "-"
-		match guard.state:
-			StalkerNpc.AIState.CHASE:
-				icon = "!"
-			StalkerNpc.AIState.INVESTIGATE:
-				icon = "?"
-		_draw_gaze(guard)
+		if guard.is_stunned():
+			icon = "Zzz"
+		else:
+			match guard.state:
+				StalkerNpc.AIState.CHASE:
+					icon = "!"
+				StalkerNpc.AIState.INVESTIGATE:
+					icon = "?"
+			_draw_gaze(guard)
 		var bob := Vector2(0, roundf(sin(_time * 4.0) * 1.5))
 		_draw_text(self, pos + ICON_OFFSET + bob, icon, ICON_SIZE, color, 6)
 	for floater in _floaters:
@@ -274,6 +317,9 @@ func _draw_screen() -> void:
 		_screen.draw_rect(Rect2(size.x - FLASH_WIDTH, 0, FLASH_WIDTH, size.y), red)
 	_draw_arrows(size)
 	_draw_reinforcement_notice(size)
+	if GameManager.is_smoke_active() and not GameManager.is_search_phase() and not GameManager.is_capture_pending():
+		_draw_text(_screen, Vector2(size.x * 0.5, 134), tr("SMOKE COVER ACTIVE"), FLOATER_SIZE,
+			COLOR_STUNNED, 6)
 	# Provisional turn & error text moved to the real Heist HUD when present (WORK_SPLIT S31/S37).
 	if get_tree().get_first_node_in_group("heist_hud") == null:
 		_draw_turn_label(size)

@@ -1,6 +1,14 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://Scripts/security/motion_detector.gd" id="1_device"]
+[ext_resource type="Texture2D" path="res://Textures/Security/metal_detector_arch.png" id="2_arch"]
 
 [node name="MotionDetector" type="Node2D"]
+z_index = 2
 script = ExtResource("1_device")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture_filter = 1
+position = Vector2(0, -6)
+scale = Vector2(0.52, 0.52)
+texture = ExtResource("2_arch")

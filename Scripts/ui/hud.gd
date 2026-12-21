@@ -66,6 +66,8 @@ func _ready() -> void:
 		GameManager.player_spotted.connect(_on_player_spotted)
 	if not RunManager.money_changed.is_connected(_on_total_changed):
 		RunManager.money_changed.connect(_on_total_changed)
+	if not GameManager.inventory_changed.is_connected(_on_inventory_changed):
+		GameManager.inventory_changed.connect(_on_inventory_changed)
 	UiSettings.locale_changed.connect(_on_locale_changed)
 	_last_bounty = GameManager.bounty
 	_refresh_all()
@@ -345,10 +347,13 @@ func _refresh_dynamic_state() -> void:
 	var search := get_tree().get_first_node_in_group("search_phase")
 	var has_route: bool = search != null and (search.get("planned_route") as Array).size() >= 2
 	var route_shown: bool = has_route and bool(search.get("show_route_in_heist"))
+	var cracking_safe: bool = GameManager.is_player_cracking_safe()
+	var inv_key := ",".join(GameManager.inventory)
 
-	var key := "%s|%d|%d|%d|%d|%d|%d|%s|%d|%.2f|%s|%s" % [
+	var key := "%s|%d|%d|%d|%d|%d|%d|%s|%d|%.2f|%s|%s|%s|%s" % [
 		UiSettings.current_locale, day, total_days, round_num, moves_left, max_moves,
-		player_room, str(is_p_turn), err_count, err_weight, str(has_route), str(route_shown)]
+		player_room, str(is_p_turn), err_count, err_weight, str(has_route), str(route_shown),
+		str(cracking_safe), inv_key]
 
 	if key != _cached_state_key:
 		_cached_state_key = key
@@ -358,9 +363,15 @@ func _refresh_dynamic_state() -> void:
 			_day_round_label.text = tr("CASINO  ·  DAY %d  ·  ROUND %d") % [day, round_num]
 
 		_end_turn_button.text = tr("END TURN [SHIFT]")
-		_end_turn_button.disabled = not is_p_turn or GameManager.is_capture_pending()
+		_end_turn_button.disabled = not is_p_turn or GameManager.is_capture_pending() or cracking_safe
 
-		if is_p_turn:
+		if cracking_safe:
+			_turn_label.text = tr("CRACKING SAFE (1/2)...")
+			_turn_label.add_theme_color_override("font_color", UiSettings.ACCENT_CYAN)
+			_pips_box.visible = false
+			_context_label.text = tr("HOLD POSITION — OPENS NEXT TURN")
+			_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
+		elif is_p_turn:
 			_turn_label.text = tr("YOUR TURN  ·  MOVES %d / %d") % [moves_left, max_moves]
 			_turn_label.add_theme_color_override("font_color", UiSettings.ACCENT_GREEN)
 			_rebuild_pips(moves_left, max_moves)
@@ -432,12 +443,29 @@ func _update_context_prompt(player_room: int) -> void:
 		_context_label.text = tr("[E] ESCAPE LEVEL")
 		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_CYAN)
 		return
+	if GameManager.active_safe != null and is_instance_valid(GameManager.active_safe) \
+			and not GameManager.active_safe.is_open and GameManager.active_safe.room_index == player_room:
+		_context_label.text = tr("[E] CRACK SAFE (2T)  ·  [F] FORCE (LOUD)")
+		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
+		return
+	if _room_has_minor_treasure(player_room):
+		_context_label.text = tr("[E] TAKE GOLD (1 MOVE)")
+		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
+		return
 	if _room_has_slot_machine(grid, player_room):
 		_context_label.text = tr("[E] PLAY SLOT (1 MOVE)")
 		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
 		return
 	_context_label.text = tr("WASD: MOVE")
 	_context_label.add_theme_color_override("font_color", Color(0.74, 0.8, 0.88))
+
+
+func _room_has_minor_treasure(room_index: int) -> bool:
+	for node in get_tree().get_nodes_in_group("minor_treasure"):
+		var pallet := node as MinorTreasure
+		if pallet != null and is_instance_valid(pallet) and pallet.room_index == room_index:
+			return true
+	return false
 
 
 func _room_has_slot_machine(grid: CasinoGrid, room_index: int) -> bool:
@@ -477,29 +505,22 @@ func _refresh_layer_buttons() -> void:
 func _refresh_equipped_bar() -> void:
 	if _equip_slots_box == null:
 		return
-	_equip_title_label.text = tr("EQUIPPED")
+	_equip_title_label.text = tr("EQUIPPED  ·  CLICK OR [1]-[3]")
 	for child in _equip_slots_box.get_children():
 		child.queue_free()
 
 	var entries: Array[Dictionary] = []
-	if GameManager.has_skill("movimiento_extra"):
-		entries.append({
-			"icon": PERK_EXTRA_MOVE.icono,
-			"name": tr("PERK_EXTRA_MOVE_NAME"),
-			"desc": tr("PERK_EXTRA_MOVE_DESC"),
-		})
-	if GameManager.has_skill("paso_silencioso"):
-		entries.append({
-			"icon": PERK_SILENT_STEP.icono,
-			"name": tr("PERK_SILENT_STEP_NAME"),
-			"desc": tr("PERK_SILENT_STEP_DESC"),
-		})
-	if GameManager.has_skill("que_suertudo"):
-		entries.append({
-			"icon": PERK_LUCKY.icono,
-			"name": tr("PERK_LUCKY_NAME"),
-			"desc": tr("PERK_LUCKY_DESC"),
-		})
+	for slot_idx in range(GameManager.inventory.size()):
+		var item_id := GameManager.inventory[slot_idx]
+		var spec := ShopCatalog.get_spec(item_id)
+		if not spec.is_empty():
+			entries.append({
+				"slot_index": slot_idx,
+				"usable": true,
+				"icon": spec.get("icon", EMPTY_SLOT_ICON) as Texture2D,
+				"name": tr(str(spec.get("name_key", item_id))),
+				"desc": tr(str(spec.get("desc_key", ""))),
+			})
 	for item in _custom_items:
 		if item is Object:
 			var icon_tex: Texture2D = item.get("icon") as Texture2D
@@ -508,29 +529,63 @@ func _refresh_equipped_bar() -> void:
 			var item_name := str(item.get("name") if item.get("name") != null else item.get("nombre"))
 			var item_desc := str(item.get("description") if item.get("description") != null else item.get("descripcion"))
 			entries.append({
+				"slot_index": -1,
+				"usable": false,
 				"icon": icon_tex,
 				"name": item_name,
 				"desc": item_desc,
 			})
 
 	var active_names: PackedStringArray = []
+	var can_use_now := GameManager.is_player_turn() and not GameManager.is_search_phase() \
+		and not GameManager.is_capture_pending() and not GameManager.is_player_cracking_safe()
+
 	for i in range(MAX_EQUIP_SLOTS):
-		var slot_card := PanelContainer.new()
-		slot_card.custom_minimum_size = Vector2(40, 48)
 		if i < entries.size():
 			var entry: Dictionary = entries[i]
-			active_names.append(str(entry["name"]))
-			slot_card.tooltip_text = "%s\n%s" % [str(entry["name"]), str(entry["desc"])]
-			slot_card.add_theme_stylebox_override(
-				"panel",
-				UiSettings.make_panel_style(Color(0.14, 0.19, 0.26, 0.96), UiSettings.ACCENT_GOLD, 4, 4, 3))
+			active_names.append("[%d] %s" % [i + 1, str(entry["name"])])
+			var slot_btn := Button.new()
+			slot_btn.custom_minimum_size = Vector2(46, 52)
+			slot_btn.focus_mode = Control.FOCUS_NONE
+			slot_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			slot_btn.tooltip_text = "[%d] %s\n%s" % [i + 1, str(entry["name"]), str(entry["desc"])]
+			slot_btn.disabled = not (bool(entry.get("usable", false)) and can_use_now)
+			slot_btn.add_theme_stylebox_override(
+				"normal",
+				UiSettings.make_button_style(Color(0.14, 0.2, 0.28, 0.96), UiSettings.ACCENT_GOLD, 4, 4, 3, 3))
+			slot_btn.add_theme_stylebox_override(
+				"hover",
+				UiSettings.make_button_style(Color(0.2, 0.3, 0.4, 0.99), UiSettings.ACCENT_GREEN, 4, 4, 3, 3))
+			slot_btn.add_theme_stylebox_override(
+				"disabled",
+				UiSettings.make_button_style(Color(0.1, 0.14, 0.2, 0.72), Color(0.55, 0.48, 0.22, 0.55), 4, 4, 2, 2))
+			if bool(entry.get("usable", false)):
+				var s_idx := int(entry["slot_index"])
+				slot_btn.pressed.connect(func() -> void: GameManager.use_inventory_slot(s_idx))
+
 			var tex := TextureRect.new()
+			tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+			tex.offset_left = 5
+			tex.offset_top = 4
+			tex.offset_right = -5
+			tex.offset_bottom = -12
+			tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			tex.texture = entry["icon"] as Texture2D
 			tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-			slot_card.add_child(tex)
+			slot_btn.add_child(tex)
+
+			var key_lbl := UiSettings.make_label("[%d]" % (i + 1), 11, UiSettings.ACCENT_CYAN, 3)
+			key_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+			key_lbl.offset_top = -14
+			key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			slot_btn.add_child(key_lbl)
+			_equip_slots_box.add_child(slot_btn)
 		else:
+			var slot_card := PanelContainer.new()
+			slot_card.custom_minimum_size = Vector2(46, 52)
 			slot_card.tooltip_text = tr("EMPTY")
 			slot_card.add_theme_stylebox_override(
 				"panel",
@@ -542,10 +597,10 @@ func _refresh_equipped_bar() -> void:
 			empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			empty_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			slot_card.add_child(empty_tex)
-		_equip_slots_box.add_child(slot_card)
+			_equip_slots_box.add_child(slot_card)
 
 	if active_names.is_empty():
-		_equip_hint_label.text = tr("No active perks — buy in Black Market")
+		_equip_hint_label.text = tr("No gadgets — buy in Black Market")
 		_equip_hint_label.add_theme_color_override("font_color", Color(0.66, 0.72, 0.78))
 	else:
 		_equip_hint_label.text = " · ".join(active_names)
@@ -590,6 +645,12 @@ func _on_player_spotted(_npc: Node2D, _error_id: StringName, _weight: float) -> 
 
 func _on_locale_changed(_locale: String) -> void:
 	_refresh_all()
+
+
+func _on_inventory_changed() -> void:
+	_cached_state_key = ""
+	_refresh_equipped_bar()
+	_refresh_dynamic_state()
 
 
 func _on_route_button_pressed() -> void:

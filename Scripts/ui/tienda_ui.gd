@@ -32,8 +32,7 @@ var _hidden_ui: Array[Node] = []
 
 func _ready() -> void:
 	if pool_habilidades.is_empty():
-		for skill in DEFAULT_POOL:
-			pool_habilidades.append(skill as HabilidadData)
+		pool_habilidades = ShopCatalog.get_all_habilidades()
 	if fondo != null:
 		fondo_rect.texture = fondo
 		fondo_rect.stretch_mode = TextureRect.STRETCH_SCALE
@@ -51,24 +50,28 @@ func _ready() -> void:
 	_on_bounty_changed(GameManager.total_bounty)
 
 
-## Opens a new shop visit: the pool of this visit starts from the full config.
+## Opens a new shop visit: builds 3 random offers from the 10-item ShopCatalog.
 func abrir(dinero_actual: int) -> void:
-	_pool_visita = pool_habilidades.duplicate()
+	_pool_visita.clear()
+	for item in ShopCatalog.get_all_habilidades():
+		if not GameManager.has_inventory_item(item.id):
+			_pool_visita.append(item)
+	_pool_visita.shuffle()
 	_hide_other_ui()
 	visible = true
 	refrescar_tienda(dinero_actual)
 
 
-## Copies and shuffles the remaining pool, then fills the three cards.
+## Fills the three cards from the current visit's shuffled pool.
 func refrescar_tienda(dinero_actual: int) -> void:
 	_dinero_actual = dinero_actual
 	dinero_label.text = "BOUNTY: $%d" % dinero_actual
-	var candidatas := _pool_visita.duplicate()
-	candidatas.shuffle()
+	var bag_full := GameManager.inventory.size() >= GameManager.MAX_INVENTORY_SLOTS
 	for i in range(cartas.size()):
 		var carta := cartas[i]
-		if i < candidatas.size():
-			carta.configurar(candidatas[i], dinero_actual)
+		if i < _pool_visita.size():
+			var effective_funds := 0 if bag_full else dinero_actual
+			carta.configurar(_pool_visita[i], effective_funds)
 			carta.visible = true
 		else:
 			carta.configurar(null, dinero_actual)
