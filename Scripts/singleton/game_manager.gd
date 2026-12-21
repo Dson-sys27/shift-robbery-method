@@ -744,8 +744,8 @@ func _reserve_footprint(cells: Array[Vector2i], present: bool) -> void:
 func _grid_stays_connected() -> bool:
 	if not grid.is_cell_connected(grid.entrance, grid.exit):
 		return false
-	for center in grid.get_room_centers():
-		if grid.can_occupy(center) and not grid.is_cell_connected(grid.entrance, center):
+	for guide in grid.get_guides():
+		if grid.can_occupy(guide) and not grid.is_cell_connected(grid.entrance, guide):
 			return false
 	return true
 
@@ -754,10 +754,10 @@ func _contains(rect: Rect2i, cell: Vector2i) -> bool:
 	return rect.has_point(cell)
 
 
-## Room centers are kept free so every room stays reachable after props.
-func _is_room_center(cell: Vector2i) -> bool:
-	for center in grid.get_room_centers():
-		if center == cell:
+## Movement guides are kept free so every slot stays reachable after props (S41).
+func _is_movement_guide(cell: Vector2i) -> bool:
+	for guide in grid.get_guides():
+		if guide == cell:
 			return true
 	return false
 
@@ -785,7 +785,7 @@ func _place_actors(day_seed: int) -> void:
 			continue
 		var npc_room: int = int(npc_node.get("spawn_room"))
 		if npc_room >= 0:
-			used[grid.get_room_center(npc_room)] = true
+			used[grid.get_room_guide(npc_room)] = true
 		if npc_node.has_method("refresh_alert_connections"):
 			npc_node.call("refresh_alert_connections")
 	# Any other interactive prop keeps its random room-cell placement.
@@ -855,7 +855,7 @@ func _pick_prop_cell(used: Dictionary, origin: Vector2i, min_distance: int, rng:
 	var candidates := grid.get_free_cells()
 	_shuffle(candidates, rng)
 	for cell in candidates:
-		if used.has(cell) or cell == grid.exit or _is_room_center(cell):
+		if used.has(cell) or cell == grid.exit or _is_movement_guide(cell):
 			continue
 		if not grid.is_in_room(cell):
 			continue

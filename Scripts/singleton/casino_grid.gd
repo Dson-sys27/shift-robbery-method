@@ -50,6 +50,12 @@ var _board_origin := Vector2i.ZERO
 var _room_slot_groups: Array = []
 ## Slot -> room index lookup.
 var _slot_to_room: Dictionary = {}
+## Movement guide cell (slot centre) for every occupied slot (S41).
+var _slot_guides: Dictionary = {}
+## Reverse lookup from guide cell to board slot.
+var _guide_to_slot: Dictionary = {}
+## Slots joined by a carved corridor, stored in both directions.
+var _slot_links: Dictionary = {}
 
 
 ## Builds a new square board holding [param room_budget] rooms.
@@ -90,6 +96,9 @@ func _reset(board_side: int) -> void:
 	_corridor_rects.clear()
 	_room_slot_groups.clear()
 	_slot_to_room.clear()
+	_slot_guides.clear()
+	_guide_to_slot.clear()
+	_slot_links.clear()
 
 
 ## Picks [param target] connected board slots so every room can reach the rest.
@@ -182,6 +191,15 @@ func _carve_room_shape(origin: Vector2i, shape: Vector2i, slots_in_room: Array[V
 	_room_slots.append(origin) # representative slot (kept for endpoint scoring)
 	_room_slot_groups.append(slots_in_room)
 	_room_neighbors.append([])
+	# One movement guide per occupied slot, including merged rooms (S41).
+	# TODO: S41 - guides are logical slot centres only; never paint them as tiles.
+	var room_index := _room_rects.size() - 1
+	for slot in slots_in_room:
+		_slot_to_room[slot] = room_index
+		var slot_base := _board_origin + Vector2i(slot.x * SLOT_PITCH, slot.y * SLOT_PITCH)
+		var guide := slot_base + Vector2i(WALL_SIDE + ROOM_INNER / 2, WALL_BACK + ROOM_INNER / 2)
+		_slot_guides[slot] = guide
+		_guide_to_slot[guide] = slot
 
 
 ## Rooms generated on this grid, used to place props against their back wall.
@@ -189,7 +207,7 @@ func get_rooms() -> Array[Rect2i]:
 	return _room_rects.duplicate()
 
 
-## Centers of the generated rooms, used by room-based movement and spawns.
+## Centers of the generated rooms, kept for room geometry and prop placement.
 func get_room_centers() -> Array[Vector2i]:
 	return _room_centers.duplicate()
 
@@ -212,6 +230,100 @@ func get_room_slot_group(room_index: int) -> Array[Vector2i]:
 	for s in _room_slot_groups[room_index]:
 		result.append(s)
 	return result
+
+
+## Movement guide cell of [param slot], or (-1,-1) when the slot is unused.
+func get_slot_guide(slot: Vector2i) -> Vector2i:
+	return _slot_guides.get(slot, Vector2i(-1, -1))
+
+
+## First guide cell of [param room_index], used as its spawn point.
+func get_room_guide(room_index: int) -> Vector2i:
+	if room_index < 0 or room_index >= _room_slots.size():
+		return Vector2i(-1, -1)
+	return get_slot_guide(_room_slots[room_index])
+
+
+## Guide cell of [param room_index] closest to [param from_cell].
+func get_room_guide_near(room_index: int, from_cell: Vector2i) -> Vector2i:
+	if room_index < 0 or room_index >= _room_slot_groups.size():
+		return Vector2i(-1, -1)
+	var best := Vector2i(-1, -1)
+	var best_distance := INF
+	for slot in _room_slot_groups[room_index]:
+		var guide := get_slot_guide(slot)
+		if guide == Vector2i(-1, -1):
+			continue
+		var distance := _manhattan(guide, from_cell)
+		if distance < best_distance:
+			best_distance = distance
+			best = guide
+	return best
+
+
+## Every movement guide, one per occupied slot (S41).
+func get_guides() -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for guide in _slot_guides.values():
+		result.append(guide)
+	return result
+
+
+## True when [param cell] is a movement guide.
+func is_guide(cell: Vector2i) -> bool:
+	return _guide_to_slot.has(cell)
+
+
+## Adjacent guide cell in [param direction], or (-1,-1) when blocked.
+## Guides linked inside a merged room and across carved corridors are connected (S41).
+func get_next_guide(cell: Vector2i, direction: Vector2i) -> Vector2i:
+	var slot: Vector2i = _guide_to_slot.get(cell, Vector2i(-1, -1))
+	if slot == Vector2i(-1, -1):
+		return Vector2i(-1, -1)
+	var next_slot := slot + direction
+	if not _slot_guides.has(next_slot):
+		return Vector2i(-1, -1)
+	var same_room: bool = int(_slot_to_room.get(next_slot, -1)) == int(_slot_to_room.get(slot, -1))
+	if not same_room and not _slot_links.get(slot, []).has(next_slot):
+		return Vector2i(-1, -1)
+	return _slot_guides[next_slot]
+
+
+## Guide cells from [param from] to [param to], excluding the start and
+## including the goal. Empty when unreachable.
+func find_guide_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+	var path: Array[Vector2i] = []
+	if not _guide_to_slot.has(from) or not _guide_to_slot.has(to) or from == to:
+		return path
+	var came_from: Dictionary = {}
+	var visited: Dictionary = {from: true}
+	var queue: Array[Vector2i] = [from]
+	var head := 0
+	while head < queue.size():
+		var current: Vector2i = queue[head]
+		head += 1
+		if current == to:
+			var node := current
+			while node != from:
+				path.push_front(node)
+				node = came_from[node]
+			return path
+		var slot: Vector2i = _guide_to_slot[current]
+		var room := int(_slot_to_room.get(slot, -1))
+		for offset in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]:
+			var next_slot: Vector2i = slot + offset
+			if not _slot_guides.has(next_slot):
+				continue
+			var same_room: bool = int(_slot_to_room.get(next_slot, -1)) == room
+			if not same_room and not _slot_links.get(slot, []).has(next_slot):
+				continue
+			var next_cell: Vector2i = _slot_guides[next_slot]
+			if visited.has(next_cell):
+				continue
+			visited[next_cell] = true
+			came_from[next_cell] = current
+			queue.append(next_cell)
+	return path
 
 
 func room_count() -> int:
@@ -317,11 +429,7 @@ func _connect_rooms(rng: RandomNumberGenerator) -> void:
 	var count := _room_slots.size()
 	if count < 2:
 		return
-	# Build slot->room lookup.
-	_slot_to_room.clear()
-	for i in range(_room_slot_groups.size()):
-		for s in _room_slot_groups[i]:
-			_slot_to_room[s] = i
+	# Slot->room lookup is already built while carving the rooms.
 	var degrees: Array[int] = []
 	degrees.resize(count)
 	degrees.fill(0)
@@ -381,6 +489,17 @@ func _are_slots_adjacent(a: Vector2i, b: Vector2i) -> bool:
 	return absi(a.x - b.x) + absi(a.y - b.y) == 1
 
 
+func _link_slots(a: Vector2i, b: Vector2i) -> void:
+	if not _slot_links.has(a):
+		_slot_links[a] = []
+	if not _slot_links.has(b):
+		_slot_links[b] = []
+	if not _slot_links[a].has(b):
+		_slot_links[a].append(b)
+	if not _slot_links[b].has(a):
+		_slot_links[b].append(a)
+
+
 ## Returns one representative pair of adjacent slots [from, to] between rooms,
 ## or an empty array when the rooms do not touch.
 func _adjacent_slot_contact(a: int, b: int) -> Array[Vector2i]:
@@ -402,6 +521,7 @@ func _carve_corridor(a: int, b: int) -> void:
 		return
 	var sa: Vector2i = contact[0]
 	var sb: Vector2i = contact[1]
+	_link_slots(sa, sb)
 	if sa.y == sb.y:
 		var left_room := a if sa.x < sb.x else b
 		var right_room := b if left_room == a else a
@@ -453,8 +573,8 @@ func _set_endpoints() -> void:
 		if score > best_end:
 			best_end = score
 			exit_room = i
-	entrance = _room_centers[entrance_room]
-	exit = _room_centers[exit_room]
+	entrance = get_room_guide(entrance_room)
+	exit = get_room_guide(exit_room)
 
 
 func _carve_rect(rect: Rect2i) -> void:

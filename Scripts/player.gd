@@ -1,6 +1,8 @@
 extends CharacterBody2D
-## Room-based player: one WASD press moves to the connected neighbouring room.
-## The player spends at most [member moves_left] room steps per turn; Shift
+## Guide-based player: one WASD press moves to the adjacent movement guide
+## (slot centre), including guides inside the same merged room (S41). Vision,
+## props and capture still use the room that contains the guide.
+## The player spends at most [member moves_left] guide steps per turn; Shift
 ## ends the turn early (handled by GameManager).
 ## Expects animations named "idle_<dir>" and "walk_<dir>" (right, up, left, down).
 
@@ -51,14 +53,14 @@ func consume_move() -> void:
 		GameManager.end_player_turn()
 
 
-## Snaps the player to the center of [param room_index].
+## Snaps the player to the guide cell of [param room_index].
 func set_room(room_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null or room_index < 0 or room_index >= grid.room_count():
 		return
 	_cancel_step()
 	current_room = room_index
-	current_cell = grid.get_room_center(room_index)
+	current_cell = grid.get_room_guide(room_index)
 	global_position = grid.cell_to_world(current_cell)
 	grid.player_cell = current_cell
 	sprite.play("idle_" + facing)
@@ -89,8 +91,8 @@ func _read_direction() -> Vector2i:
 func _try_move(direction: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	facing = _direction_name(direction)
-	var next_room := grid.get_room_neighbor(current_room, direction)
-	if next_room < 0:
+	var next_cell := grid.get_next_guide(current_cell, direction)
+	if next_cell == Vector2i(-1, -1):
 		sprite.play("idle_" + facing)
 		return
 	sprite.play("walk_" + facing)
@@ -99,16 +101,16 @@ func _try_move(direction: Vector2i) -> void:
 	step_tween.tween_property(
 		self,
 		"global_position",
-		grid.cell_to_world(grid.get_room_center(next_room)),
+		grid.cell_to_world(next_cell),
 		room_step_duration)
-	step_tween.tween_callback(_finish_move.bind(next_room))
+	step_tween.tween_callback(_finish_move.bind(next_cell))
 
 
-func _finish_move(room_index: int) -> void:
+func _finish_move(guide_cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	step_tween = null
-	current_room = room_index
-	current_cell = grid.get_room_center(room_index)
+	current_cell = guide_cell
+	current_room = grid.room_at_cell(guide_cell)
 	global_position = grid.cell_to_world(current_cell)
 	grid.player_cell = current_cell
 	sprite.play("idle_" + facing)

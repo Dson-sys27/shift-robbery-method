@@ -2,8 +2,9 @@ class_name StalkerNpc
 extends CharacterBody2D
 ## Turn-based NPC: on its turn it spots the player, investigates prop alerts or
 ## patrols near its spawn room, then walks up to a few rooms towards its target.
-## Movement is room based, like the player: one room per step, snapping to the
-## center (GDD 5.8, P77).
+## Movement follows the same movement guides as the player: one slot centre per
+## step, including guides inside a merged room. Vision, investigation and
+## capture still use the room containing the current guide (GDD 5.8, P77, S41).
 ## Security rules (S28-S30): vision is checked after every step of the player
 ## and of each NPC; an NPC that was already chasing captures the player when it
 ## ends a step in the player's room or starts its turn there.
@@ -23,7 +24,8 @@ enum AIState { PATROL, INVESTIGATE, CHASE }
 var spawn_room := -1
 var current_room := -1
 var target_room := -1
-var room_path: Array[int] = []
+## Guide cells to walk through, excluding the current one.
+var guide_path: Array[Vector2i] = []
 var current_cell := Vector2i.ZERO
 var state: AIState = AIState.PATROL
 var sighting_registered := false
@@ -71,9 +73,9 @@ func set_spawn_room(room_index: int) -> void:
 	_cancel_step()
 	spawn_room = room_index
 	current_room = room_index
-	current_cell = grid.get_room_center(room_index)
+	current_cell = grid.get_room_guide(room_index)
 	global_position = grid.cell_to_world(current_cell)
-	room_path.clear()
+	guide_path.clear()
 	target_room = -1
 	state = AIState.PATROL
 	sighting_registered = false
@@ -118,18 +120,18 @@ func _run_turn(max_steps: int) -> void:
 	_choose_target()
 	var steps := 0
 	while steps < max_steps and not _leaving:
-		if room_path.is_empty():
+		if guide_path.is_empty():
 			break
 		var grid: CasinoGrid = GameManager.grid
 		if grid == null:
 			return
-		var next_room: int = room_path[0]
-		if next_room == current_room or not grid.is_room_connected(current_room, next_room):
-			room_path.clear()
+		var next_cell: Vector2i = guide_path[0]
+		if not grid.is_guide(next_cell):
+			guide_path.clear()
 			break
-		room_path.remove_at(0)
+		guide_path.remove_at(0)
 		var was_chasing := state == AIState.CHASE
-		await _step_to(next_room)
+		await _step_to(next_cell)
 		if _leaving:
 			return
 		steps += 1
@@ -175,7 +177,7 @@ func _is_capturing() -> bool:
 func _capture() -> void:
 	# TODO: P78 - S28: capture rule is not confirmed by the team.
 	print("[Security] Player captured by %s." % name)
-	room_path.clear()
+	guide_path.clear()
 	player_captured.emit(self)
 
 
@@ -187,11 +189,11 @@ func _choose_target() -> void:
 	if state == AIState.CHASE:
 		return
 	if state == AIState.INVESTIGATE:
-		if room_path.is_empty():
+		if guide_path.is_empty():
 			state = AIState.PATROL
 			target_room = -1
 		return
-	if not room_path.is_empty():
+	if not guide_path.is_empty():
 		return
 	var candidates := _rooms_within(grid, spawn_room, patrol_radius_rooms)
 	if candidates.is_empty():
@@ -238,21 +240,24 @@ func _on_alert_emitted(cell: Vector2i) -> void:
 	state = AIState.INVESTIGATE
 
 
-## Replaces the current route with the shortest room path to [param room_index].
+## Replaces the current route with the shortest guide path into [param room_index].
 func _set_target_room(room_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null or room_index < 0:
 		return
-	if target_room == room_index and not room_path.is_empty():
+	if target_room == room_index and not guide_path.is_empty():
 		return
 	target_room = room_index
-	room_path = grid.find_room_path(current_room, room_index)
+	var target_cell := grid.get_room_guide_near(room_index, current_cell)
+	if target_cell == Vector2i(-1, -1):
+		return
+	guide_path = grid.find_guide_path(current_cell, target_cell)
 	if debug_path:
-		print("Room path to %d: %d rooms" % [room_index, room_path.size()])
+		print("Guide path to room %d: %d steps" % [room_index, guide_path.size()])
 
 
 func _finish_turn() -> void:
-	if state == AIState.INVESTIGATE and room_path.is_empty():
+	if state == AIState.INVESTIGATE and guide_path.is_empty():
 		state = AIState.PATROL
 		target_room = -1
 
@@ -285,12 +290,11 @@ func _register_sighting(distance: int) -> void:
 	# TODO: P77/P78/P95 - S9/S10: error weight and capture rules are not confirmed.
 
 
-## Animates one room step and waits for it to finish.
-func _step_to(next_room: int) -> void:
+## Animates one guide step and waits for it to finish.
+func _step_to(next_cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
-	var next_cell := grid.get_room_center(next_room)
 	facing = _direction_name(next_cell - current_cell)
 	sprite.play("w_" + facing)
 	step_tween = create_tween()
@@ -301,7 +305,7 @@ func _step_to(next_room: int) -> void:
 	step_tween = null
 	if _leaving:
 		return
-	current_room = next_room
+	current_room = grid.room_at_cell(next_cell)
 	current_cell = next_cell
 	global_position = grid.cell_to_world(current_cell)
 	sprite.play("i_" + facing)
