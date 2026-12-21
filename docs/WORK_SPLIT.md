@@ -127,6 +127,7 @@ Cuando tu trabajo necesite un cambio en otro bloque, añade una fila aquí en ve
 | David | Bloque 5 | El menú provisional muestra el récord desde `user://high_score.cfg`; llevarlo al menú real cuando exista | Integrado (S38) |
 | David | Bloque 1/5 | Prototipo de tienda "mercado negro" (rama `feat/shop-black-market`): `HabilidadData` + 3 recursos en `Resources/skills/`, `CartaHabilidad` y `TiendaUI` en `Scenes/ui/`. Se abre cada 3 días con F1; gasta `GameManager.total_bounty` (acumulado de la racha/run, S32). Precios x10. Integrar en la fase INVEST real cuando contadores estén unificados | Maqueta visual integrada en `invest_phase.tscn` para F5 (S38) |
 | Samuel (Bloque 5) | Bloque 1 / 3 / David | Integrados fase Search, HUD del Heist (capas `[V]`/`[N]`/`[R]`, botón `Pasar turno` y `SongCasino.mp3`), Menú Principal rediseñado, Opciones, Pausa, `HeistResult` (`EXIT`+`E`), `GameOver`, `RunEnd`, maqueta visual `invest_phase.tscn` (`SongShop.mp3`), fuentes `Pixelify Sans` + `Jersey 10` y `Localization/translations.csv` ES/EN (`S33–S39`) | Enviado |
+| David | Bloque 2/4 | Generación de tablero inspirada en el ejemplo de `Scenes/scenario/casino.tscn`: salas fusionadas 2x1/1x2/3x1/1x3 y gramática de muros de pasillos, presupuesto +10% (S40). Pendiente de revisión visual F6/F1 y de confirmar las formas exactas de las salas | Enviado |
 
 ## 6. Limpieza pendiente (no borrar sin su dueño)
 

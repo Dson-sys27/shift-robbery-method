@@ -191,13 +191,72 @@ func _draw_room_side(room: Rect2i, x: int, is_left: bool, grid: CasinoGrid) -> v
 
 
 ## Draws the walls along every corridor edge without disturbing room borders.
+## Uses the same wall grammar as the casino.tscn example (S40).
+## TODO: confirm the corridor wall tiles match the reviewed example (S40).
 func _draw_corridors(grid: CasinoGrid) -> void:
 	for rect in grid.get_corridor_rects():
 		if rect.size.x >= rect.size.y:
-			for x in range(rect.position.x, rect.end.x):
-				_paint_edge("top_row", Vector2i(x, rect.position.y - 1), grid)
-				_paint_edge("bottom_run", Vector2i(x, rect.end.y), grid)
+			_draw_horizontal_corridor(rect, grid)
 		else:
-			for y in range(rect.position.y, rect.end.y):
-				_paint_edge("left_wall", Vector2i(rect.position.x - 1, y), grid)
-				_paint_edge("right_wall", Vector2i(rect.end.x, y), grid)
+			_draw_vertical_corridor(rect, grid)
+
+
+func _draw_horizontal_corridor(rect: Rect2i, grid: CasinoGrid) -> void:
+	var y0 := rect.position.y
+	var y1 := rect.end.y - 1
+	var x0 := rect.position.x
+	var x1 := rect.end.x - 1
+	# Top edge: cap above the opening, then the 4-row back-wall strip.
+	# Left/right ends of the corridor opening get door caps.
+	if x0 == x1:
+		# 1-cell horizontal corridor: draw top cap strip and bottom run.
+		_paint_corridor_top_strip(x0, y0 - CasinoGrid.TOP_WALL_HEIGHT, grid)
+		_paint_edge("bottom_run", Vector2i(x0, y1 + 1), grid)
+		return
+	for x in range(x0, x1 + 1):
+		# top band above corridor
+		_paint_corridor_top_strip(x, y0 - CasinoGrid.TOP_WALL_HEIGHT, grid)
+		# bottom edge
+		var bname := "bottom_run"
+		if x == x0:
+			bname = "bottom_cap_right_of_door"
+		elif x == x1:
+			bname = "bottom_cap_left_of_door"
+		_paint_edge(bname, Vector2i(x, y1 + 1), grid)
+	# Side caps at corridor mouths
+	_paint_edge("left_wall", Vector2i(x0 - 1, y0), grid)
+	_paint_edge("right_wall", Vector2i(x1 + 1, y0), grid)
+
+
+func _paint_corridor_top_strip(x: int, top_y: int, grid: CasinoGrid) -> void:
+	# Use a 4-row strip like rooms: top_row at top, then 3 rows of strip body.
+	# Avoid painting over walkable cells or existing room walls.
+	var pos := Vector2i(x, top_y)
+	if _pattern_covers_walkable("top_strip", pos, grid):
+		# Fallback: paint only the top row when full strip would hit floor.
+		_paint_edge("top_row", Vector2i(x, top_y), grid)
+		return
+	# Paint strip only where not already painted.
+	if not _painted_cells.has(pos):
+		_paint(casino_layer, "top_strip", pos)
+
+
+func _draw_vertical_corridor(rect: Rect2i, grid: CasinoGrid) -> void:
+	var x0 := rect.position.x
+	var y0 := rect.position.y
+	var y1 := rect.end.y - 1
+	for y in range(y0, y1 + 1):
+		# Left edge
+		var lname := "left_wall"
+		if y == y0:
+			lname = "left_wall_cap_above"
+		elif y == y1:
+			lname = "bottom_cap_left_of_door"
+		_paint_edge(lname, Vector2i(x0 - 1, y), grid)
+		# Right edge
+		var rname := "right_wall"
+		if y == y0:
+			rname = "right_wall_cap_above"
+		elif y == y1:
+			rname = "bottom_cap_right_of_door"
+		_paint_edge(rname, Vector2i(x0 + 1, y), grid)

@@ -5,7 +5,7 @@ extends Node
 
 # Constants
 const START_ROOMS: int = 14
-const MAX_ROOMS: int = 30
+const MAX_ROOMS: int = 33  # +10% board size (S40)
 const ROOMS_PER_DAY: int = 2
 const SEED_STEP: int = 7919
 const MACHINES_PER_ROW_MIN: int = 2
@@ -164,7 +164,9 @@ func get_current_day() -> int:
 
 
 func get_rooms_for_day(day: int) -> int:
-	return mini(START_ROOMS + (day - 1) * ROOMS_PER_DAY, MAX_ROOMS)
+	# TODO: +10% room budget is an interim reading of "10% larger boards" (S40).
+	var base := START_ROOMS + (day - 1) * ROOMS_PER_DAY
+	return mini(ceili(float(base) * 1.1), MAX_ROOMS)
 
 
 ## Daily difficulty still grows with the number of rooms; the grid derives the
