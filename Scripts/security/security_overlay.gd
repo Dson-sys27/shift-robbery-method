@@ -3,7 +3,8 @@ extends Node2D
 ## Visual feedback for security (S31), drawn with plain shapes until Bloque 6
 ## provides art: guard state icons, watched-room tint, active-guard pulse,
 ## "spotted" and "caught" messages, turn indicator, error count and arrows that
-## point to guards outside the camera, plus a ring under the player (guards and
+## point to guards outside the camera, cameras and motion detectors with their
+## current and next state (S44, S45), plus a ring under the player (guards and
 ## player share a placeholder sprite). GameManager adds it to the level.
 
 const FONT: Font = preload("res://Fonts/Micro5-Regular.ttf")
@@ -11,6 +12,12 @@ const COLOR_PATROL := Color(0.85, 0.85, 0.85)
 const COLOR_INVESTIGATE := Color(1.0, 0.82, 0.2)
 const COLOR_CHASE := Color(1.0, 0.25, 0.2)
 const COLOR_PLAYER := Color(0.4, 1.0, 0.5)
+const COLOR_CAMERA := Color(0.72, 0.5, 1.0)
+const COLOR_DETECTOR := Color(1.0, 0.45, 0.75)
+const COLOR_DEVICE_OFF := Color(0.6, 0.6, 0.65)
+const DEVICE_LABEL_SIZE := 11
+## Rounds of notice before a reinforcement guard arrives (S46).
+const REINFORCEMENT_NOTICE := 2
 const TINT_ALPHA_PATROL := 0.1
 const TINT_ALPHA_ALERT := 0.3
 const TINT_BORDER := 2.0
@@ -115,6 +122,7 @@ func _draw_tints() -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
+	_draw_device_tints(grid)
 	for guard in _guards():
 		var room := grid.get_room_rect(guard.current_room)
 		if room.size == Vector2i.ZERO:
@@ -129,7 +137,88 @@ func _draw_tints() -> void:
 		_tint_layer.draw_rect(rect.grow(-TINT_BORDER * 0.5), Color(color, 0.9), false, TINT_BORDER)
 
 
+## Rooms covered by cameras (solid now, dashed next round) and detectors.
+func _draw_device_tints(grid: CasinoGrid) -> void:
+	for device in GameManager.spawned_devices:
+		var camera := device as SecurityCamera
+		if camera != null:
+			_tint_room(grid, camera.room_index, COLOR_CAMERA, TINT_ALPHA_ALERT)
+			_tint_room(grid, camera.get_pan_room(), COLOR_CAMERA, TINT_ALPHA_ALERT)
+			if camera.get_next_pan_room() != camera.get_pan_room():
+				_dash_room(grid, camera.get_next_pan_room(), COLOR_CAMERA)
+			continue
+		var detector := device as MotionDetector
+		if detector.is_active():
+			_tint_room(grid, detector.room_index, COLOR_DETECTOR, TINT_ALPHA_ALERT)
+		else:
+			_dash_room(grid, detector.room_index, COLOR_DETECTOR)
+
+
+func _room_world_rect(grid: CasinoGrid, room_index: int) -> Rect2:
+	var room := grid.get_room_rect(room_index)
+	return Rect2(Vector2(room.position * CasinoGrid.CELL_SIZE),
+		Vector2(room.size * CasinoGrid.CELL_SIZE))
+
+
+func _tint_room(grid: CasinoGrid, room_index: int, color: Color, alpha: float) -> void:
+	if room_index < 0:
+		return
+	var rect := _room_world_rect(grid, room_index)
+	_tint_layer.draw_rect(rect, Color(color, alpha))
+	_tint_layer.draw_rect(rect.grow(-TINT_BORDER * 0.5), Color(color, 0.9), false, TINT_BORDER)
+
+
+func _dash_room(grid: CasinoGrid, room_index: int, color: Color) -> void:
+	if room_index < 0:
+		return
+	var rect := _room_world_rect(grid, room_index).grow(-TINT_BORDER * 0.5)
+	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y),
+		rect.end, Vector2(rect.position.x, rect.end.y)]
+	for i in range(4):
+		_tint_layer.draw_dashed_line(corners[i], corners[(i + 1) % 4], color, TINT_BORDER, 5.0)
+
+
+func _draw_devices(grid: CasinoGrid) -> void:
+	for device in GameManager.spawned_devices:
+		var pos := device.global_position
+		var room := _room_world_rect(grid, device.room_index)
+		var label_pos := Vector2(room.get_center().x, room.end.y - 16.0)
+		var camera := device as SecurityCamera
+		if camera != null:
+			_draw_camera(grid, camera, pos)
+			_draw_text(self, label_pos, tr("CAMERA"), DEVICE_LABEL_SIZE, COLOR_CAMERA, 4)
+			continue
+		var detector := device as MotionDetector
+		var active := detector.is_active()
+		var color := COLOR_DETECTOR if active else COLOR_DEVICE_OFF
+		draw_circle(pos, 5.0, Color.BLACK)
+		draw_circle(pos, 3.5, color)
+		if active:
+			draw_arc(pos, 6.0 + 4.0 * fposmod(_time, 1.0), 0.0, TAU, 20, color, 1.0)
+		_draw_text(self, label_pos, tr("MOTION: ON") if active else tr("MOTION: OFF"),
+			DEVICE_LABEL_SIZE, color, 4)
+		_draw_text(self, label_pos + Vector2(0, 10),
+			tr("NEXT ROUND: ON") if detector.is_active_next_round() else tr("NEXT ROUND: OFF"),
+			DEVICE_LABEL_SIZE, Color.WHITE, 4)
+
+
+## Camera body with a lens that points to the extra room it watches.
+func _draw_camera(grid: CasinoGrid, camera: SecurityCamera, pos: Vector2) -> void:
+	var dir := Vector2.DOWN
+	var pan_room := camera.get_pan_room()
+	if pan_room >= 0:
+		var own_center := grid.get_room_center(camera.room_index)
+		dir = Vector2(grid.get_room_center(pan_room) - own_center).normalized()
+	var side := Vector2(-dir.y, dir.x)
+	draw_circle(pos, 6.0, Color.BLACK)
+	draw_circle(pos, 4.5, COLOR_CAMERA)
+	draw_colored_polygon(PackedVector2Array([
+		pos + dir * 13.0, pos + dir * 5.0 + side * 4.0, pos + dir * 5.0 - side * 4.0]), COLOR_CAMERA)
+
+
 func _draw() -> void:
+	if GameManager.grid != null:
+		_draw_devices(GameManager.grid)
 	var player := get_tree().get_first_node_in_group("player") as Node2D
 	if player != null:
 		_draw_ellipse(player.global_position + Vector2(0, 4), 10.0, COLOR_PLAYER)
@@ -145,6 +234,7 @@ func _draw() -> void:
 				icon = "!"
 			StalkerNpc.AIState.INVESTIGATE:
 				icon = "?"
+		_draw_gaze(guard)
 		var bob := Vector2(0, roundf(sin(_time * 4.0) * 1.5))
 		_draw_text(self, pos + ICON_OFFSET + bob, icon, ICON_SIZE, color, 6)
 	for floater in _floaters:
@@ -176,6 +266,7 @@ func _draw_screen() -> void:
 		_screen.draw_rect(Rect2(0, 0, FLASH_WIDTH, size.y), red)
 		_screen.draw_rect(Rect2(size.x - FLASH_WIDTH, 0, FLASH_WIDTH, size.y), red)
 	_draw_arrows(size)
+	_draw_reinforcement_notice(size)
 	# Provisional turn & error text moved to the real Heist HUD when present (WORK_SPLIT S31/S37).
 	if get_tree().get_first_node_in_group("heist_hud") == null:
 		_draw_turn_label(size)
@@ -200,6 +291,35 @@ func _draw_turn_label(size: Vector2) -> void:
 		color = COLOR_INVESTIGATE
 	if text != "":
 		_draw_text(_screen, Vector2(size.x * 0.5, 34), text, HUD_SIZE, color, 6)
+
+
+## Below the Heist HUD turn panel: countdown and arrival of reinforcements.
+func _draw_reinforcement_notice(size: Vector2) -> void:
+	if GameManager.is_search_phase() or GameManager.round_number < 1 \
+			or GameManager.is_capture_pending():
+		return
+	var rounds := SecuritySchedule.rounds_until_reinforcement(GameManager.round_number)
+	if rounds > REINFORCEMENT_NOTICE:
+		return
+	var text := tr("REINFORCEMENT AT THE ENTRANCE!")
+	if rounds > 0:
+		text = tr("ROUNDS TO REINFORCEMENT: %d") % rounds
+	_draw_text(_screen, Vector2(size.x * 0.5, 112), text, FLOATER_SIZE,
+		COLOR_INVESTIGATE if rounds > 0 else COLOR_CHASE, 6)
+
+
+## Small arrow towards the extra room a patrolling guard is watching (S41).
+func _draw_gaze(guard: StalkerNpc) -> void:
+	var watched := guard.get_watched_rooms()
+	if guard.state != StalkerNpc.AIState.PATROL or watched.size() < 2:
+		return
+	var grid: CasinoGrid = GameManager.grid
+	var from := grid.cell_to_world(grid.get_room_center(guard.current_room))
+	var dir := (grid.cell_to_world(grid.get_room_center(watched[1])) - from).normalized()
+	var side := Vector2(-dir.y, dir.x)
+	var tip := guard.global_position + dir * 36.0
+	draw_colored_polygon(PackedVector2Array([
+		tip, tip - dir * 9.0 + side * 6.0, tip - dir * 9.0 - side * 6.0]), COLOR_PATROL)
 
 
 ## Under the prototype SCORE label (top left).

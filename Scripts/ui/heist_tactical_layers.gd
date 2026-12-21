@@ -88,26 +88,19 @@ func _draw_exit_marker(grid: CasinoGrid) -> void:
 func _draw_live_vision(grid: CasinoGrid) -> void:
 	var cell_px := float(CasinoGrid.CELL_SIZE)
 	var drawn: Dictionary = {}
-	var silent_bonus := 1 if GameManager.has_skill("paso_silencioso") else 0
 	for node in get_tree().get_nodes_in_group("npc"):
 		var guard := node as StalkerNpc
-		if guard == null or not is_instance_valid(guard) or guard.current_room < 0:
+		if guard == null or not is_instance_valid(guard):
 			continue
-		var radius := maxi(guard.vision_radius_cells - silent_bonus, 0)
-		var origin := grid.world_to_cell(guard.global_position)
-		if not grid.is_in_bounds(origin):
-			origin = guard.current_cell
-		for dy in range(-radius, radius + 1):
-			var rem := radius - absi(dy)
-			for dx in range(-rem, rem + 1):
-				var cell := Vector2i(origin.x + dx, origin.y + dy)
-				if drawn.has(cell) or not grid.is_walkable(cell):
-					continue
-				if grid.has_line_of_sight(origin, cell):
-					drawn[cell] = true
-					var r := Rect2(Vector2(cell) * cell_px, Vector2(cell_px, cell_px))
-					draw_rect(r, COLOR_VISION_FILL)
-					draw_rect(r.grow(-0.5), COLOR_VISION_BORDER, false, 1.0)
+		# Same rule the guard uses to spot the player (S41).
+		for room_index in guard.get_watched_rooms():
+			if drawn.has(room_index):
+				continue
+			drawn[room_index] = true
+			for cell in grid.get_room_cells(room_index):
+				var r := Rect2(Vector2(cell) * cell_px, Vector2(cell_px, cell_px))
+				draw_rect(r, COLOR_VISION_FILL)
+				draw_rect(r.grow(-0.5), COLOR_VISION_BORDER, false, 1.0)
 
 
 func _draw_noise_sources(grid: CasinoGrid) -> void:

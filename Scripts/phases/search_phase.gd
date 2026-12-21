@@ -335,24 +335,14 @@ func get_guard_patrol_rooms(guard: StalkerNpc) -> Array[int]:
 	return result
 
 
-## Computes walkable cells currently visible to [param guard] with line of sight.
+## Cells of every room [param guard] watches right now (same rule as the guard, S41).
 func get_guard_vision_cells(guard: StalkerNpc) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null or guard == null or not is_instance_valid(guard):
 		return result
-	var radius: int = guard.vision_radius_cells
-	if GameManager.has_skill("paso_silencioso"):
-		radius = maxi(radius - 1, 0)
-	var origin: Vector2i = guard.current_cell
-	for dy in range(-radius, radius + 1):
-		var rem := radius - absi(dy)
-		for dx in range(-rem, rem + 1):
-			var cell := Vector2i(origin.x + dx, origin.y + dy)
-			if not grid.is_walkable(cell):
-				continue
-			if grid.has_line_of_sight(origin, cell):
-				result.append(cell)
+	for room_index in guard.get_watched_rooms():
+		result.append_array(grid.get_room_cells(room_index))
 	return result
 
 
@@ -826,6 +816,12 @@ func _count_route_danger_steps() -> int:
 		danger_rooms[guard.current_room] = true
 		for room_idx in get_guard_patrol_rooms(guard):
 			danger_rooms[room_idx] = true
+	for device in GameManager.spawned_devices:
+		danger_rooms[device.room_index] = true
+		var camera := device as SecurityCamera
+		if camera != null:
+			for room_idx in camera.pan_rooms:
+				danger_rooms[room_idx] = true
 	var hits := 0
 	for i in range(1, planned_route.size()):
 		if danger_rooms.has(planned_route[i]):
@@ -1055,9 +1051,16 @@ func _refresh_ui() -> void:
 	_title_label.text = tr("SEARCH  ·  DAY %d") % day
 	if grid != null:
 		var guard_count := _get_guards().size()
+		var camera_count := 0
+		var detector_count := 0
+		for device in GameManager.spawned_devices:
+			if device is SecurityCamera:
+				camera_count += 1
+			else:
+				detector_count += 1
 		var slot_count := get_tree().get_nodes_in_group("slot_machine_spawn").size()
-		_stats_label.text = tr("ROOMS %d  ·  GUARDS %d  ·  SLOTS %d") % [
-			grid.room_count(), guard_count, slot_count]
+		_stats_label.text = tr("ROOMS %d  ·  GUARDS %d  ·  CAMERAS %d  ·  DETECTORS %d  ·  SLOTS %d") % [
+			grid.room_count(), guard_count, camera_count, detector_count, slot_count]
 	else:
 		_stats_label.text = ""
 
@@ -1078,7 +1081,7 @@ func _refresh_ui() -> void:
 	if GameManager.has_skill("movimiento_extra"):
 		perks.append(tr("+1 MOVE"))
 	if GameManager.has_skill("paso_silencioso"):
-		perks.append(tr("-1 GUARD VISION"))
+		perks.append(tr("GUARDS SEE 1 ROOM"))
 	if GameManager.has_skill("que_suertudo"):
 		perks.append(tr("3x SLOTS LUCK"))
 	_perks_label.text = tr("PERKS: %s") % ", ".join(perks) if not perks.is_empty() else ""

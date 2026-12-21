@@ -12,7 +12,8 @@ const MACHINES_PER_ROW_MIN: int = 2
 const MACHINES_PER_ROW_MAX: int = 4
 const MIN_ROOM_SIDE_FOR_MACHINES: int = 5
 const PREFERRED_ROOM_SIDE_FOR_MACHINES: int = 7
-const NPC_ROOMS_PER_NPC: int = 5
+## Guards spawn at least this many room steps away from the entrance (S43).
+const MIN_GUARD_DISTANCE: int = 2
 const MOVES_PER_TURN: int = 3
 ## Invest stop every N days, between heists (S32).
 const INVEST_EVERY_DAYS: int = 3
@@ -35,6 +36,8 @@ enum TurnPhase {
 }
 const SLOT_MACHINE : PackedScene = preload("res://Scenes/prefabs/animated/slot_machine.tscn")
 const STALKER_NPC : PackedScene = preload("res://Scenes/npcs/stalker.tscn")
+const SECURITY_CAMERA : PackedScene = preload("res://Scenes/security/security_camera.tscn")
+const MOTION_DETECTOR : PackedScene = preload("res://Scenes/security/motion_detector.tscn")
 const SECURITY_OVERLAY : PackedScene = preload("res://Scenes/security/security_overlay.tscn")
 const SEARCH_PHASE : PackedScene = preload("res://Scenes/phases/search_phase.tscn")
 const SHOP_UI : PackedScene = preload("res://Scenes/ui/tienda_ui.tscn")
@@ -65,10 +68,13 @@ var grid: CasinoGrid = null
 var debug_day: int = 0
 var spawned_props: Array[Node2D] = []
 var spawned_npcs: Array[Node2D] = []
+var spawned_devices: Array[SecurityDevice] = []
 var turn_phase: TurnPhase = TurnPhase.BUSY
 var level_camera: Camera2D = null
 var round_number: int = 0
 var _turn_token: int = 0
+## Seed of the current day, shared by everything spawned during it.
+var _day_seed: int = 0
 var _capture_pending: bool = false
 var _heist_music: AudioStreamPlayer = null
 ## Perks bought during Invest, activated when the next day starts.
@@ -82,7 +88,7 @@ signal turn_changed(phase: int)
 signal bounty_changed(value: int)
 ## Emitted whenever the run's accumulated money changes (shop, S32).
 signal total_bounty_changed(value: int)
-## Relayed from the NPCs so the security overlay can react (S31).
+## Relayed from the NPCs and the security devices so the security overlay can react (S31).
 signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
 signal player_captured(npc: Node2D)
 ## Emitted when the tactical Search phase starts or finishes (S33).
@@ -194,6 +200,7 @@ func initialize_for_day(day: int) -> void:
 	if run_seed == 0:
 		run_seed = randi()
 	var day_seed := run_seed + day * SEED_STEP
+	_day_seed = day_seed
 	grid = CasinoGrid.new()
 	grid.generate(day_seed, get_rooms_for_day(day))
 	map_size = grid.width
@@ -203,7 +210,8 @@ func initialize_for_day(day: int) -> void:
 	bounty = 0
 	TerrainGenerator.draw_terrain()
 	_spawn_slot_machines(day_seed)
-	_spawn_npcs(day_seed)
+	_spawn_npcs(day_seed, day)
+	_spawn_security_devices(day_seed, day)
 	# Deferred so the player and NPC nodes finish their own _ready first.
 	call_deferred("_place_actors", day_seed)
 
@@ -301,6 +309,9 @@ func start_player_turn() -> void:
 	if player_node != null and player_node.has_method("begin_turn"):
 		var moves := MOVES_PER_TURN + (1 if has_skill("movimiento_extra") else 0)
 		player_node.call("begin_turn", moves)
+	for device in spawned_devices:
+		device.notify_round_started()
+	_spawn_reinforcement_if_due()
 	turn_changed.emit(turn_phase)
 
 
@@ -315,11 +326,13 @@ func end_player_turn() -> void:
 
 
 ## Lets every NPC look again after a player step (S29): walking into an NPC's
-## room gets the player spotted at once.
+## room gets the player spotted at once. Cameras and detectors react too.
 func notify_player_moved() -> void:
 	for node in get_tree().get_nodes_in_group("npc"):
 		if is_instance_valid(node) and node.has_method("check_player"):
 			node.call("check_player")
+	for device in spawned_devices:
+		device.notify_player_moved()
 
 
 ## True while a capture is shown, just before the Game Over screen.
@@ -383,6 +396,7 @@ func _reset_level_state() -> void:
 	grid = null
 	spawned_props.clear()
 	spawned_npcs.clear()
+	spawned_devices.clear()
 	level_camera = null
 	debug_day = 0
 	round_number = 0
@@ -593,6 +607,10 @@ func _clear_spawned_props() -> void:
 		if is_instance_valid(npc):
 			npc.queue_free()
 	spawned_npcs.clear()
+	for device in spawned_devices:
+		if is_instance_valid(device):
+			device.queue_free()
+	spawned_devices.clear()
 
 
 func _spawn_slot_machines(day_seed: int) -> void:
@@ -628,49 +646,113 @@ func _spawn_slot_machines(day_seed: int) -> void:
 
 
 
-## Spawns roughly one NPC per [constant NPC_ROOMS_PER_NPC] rooms.
-func _spawn_npcs(day_seed: int) -> void:
+## Spawns the guards that SecuritySchedule sets for [param day] (S43).
+func _spawn_npcs(day_seed: int, day: int) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x1B873593
-	var count := maxi(1, roundi(float(grid.room_count()) / float(NPC_ROOMS_PER_NPC)))
+	var count := int(SecuritySchedule.for_day(day)["guards"])
 	var rooms := _pick_npc_rooms(rng, count)
 	for npc_index in range(rooms.size()):
 		var room_index := rooms[npc_index]
-		var npc := STALKER_NPC.instantiate() as Node2D
-		if npc == null:
-			continue
-		scene.add_child(npc)
-		# Share the y-sorting level with the player and the props.
-		npc.z_index = 0
-		npc.add_to_group("npc")
-		if npc.has_method("set_rng_seed"):
-			npc.call("set_rng_seed", day_seed ^ (0x27D4EB2F * (npc_index + 1)))
-		if npc.has_signal("player_captured"):
-			npc.connect("player_captured", _on_player_captured)
-		if npc.has_signal("player_spotted"):
-			npc.connect("player_spotted", player_spotted.emit)
-		if npc.has_method("set_spawn_room"):
-			npc.call("set_spawn_room", room_index)
-		spawned_npcs.append(npc)
+		_spawn_guard(room_index, day_seed ^ (0x27D4EB2F * (npc_index + 1)))
 
 
-## Distinct rooms for the NPCs, never the player's starting room.
+func _spawn_guard(room_index: int, guard_seed: int) -> StalkerNpc:
+	var npc := STALKER_NPC.instantiate() as StalkerNpc
+	get_tree().current_scene.add_child(npc)
+	# Share the y-sorting level with the player and the props.
+	npc.z_index = 0
+	npc.add_to_group("npc")
+	npc.set_rng_seed(guard_seed)
+	npc.player_captured.connect(_on_player_captured)
+	npc.player_spotted.connect(player_spotted.emit)
+	npc.set_spawn_room(room_index)
+	spawned_npcs.append(npc)
+	return npc
+
+
+## Long heists get harder: a new guard walks in through the entrance and heads to
+## the room where the player is at that moment (S46).
+func _spawn_reinforcement_if_due() -> void:
+	if SecuritySchedule.rounds_until_reinforcement(round_number) > 0:
+		return
+	var guard := _spawn_guard(grid.entrance_room, _day_seed ^ (0x165667B1 * round_number))
+	guard.investigate(grid.room_at_cell(grid.player_cell))
+	print("[Security] Reinforcement guard arrived on round %d." % round_number)
+
+
+## Distinct rooms for the NPCs, far enough not to see the player at the start.
 func _pick_npc_rooms(rng: RandomNumberGenerator, count: int) -> Array[int]:
 	var result: Array[int] = []
 	var candidates: Array[int] = []
 	for i in range(grid.room_count()):
-		if i == grid.entrance_room:
-			continue
-		candidates.append(i)
+		if grid.find_room_path(grid.entrance_room, i).size() >= MIN_GUARD_DISTANCE:
+			candidates.append(i)
 	_shuffle(candidates, rng)
 	for i in range(mini(count, candidates.size())):
 		result.append(candidates[i])
-	if result.is_empty() and grid.room_count() > 0:
-		result.append(grid.entrance_room)
 	return result
+
+
+## Spawns the cameras and motion detectors of [param day], one per room and
+## never in the entrance or the exit (S43-S45).
+func _spawn_security_devices(day_seed: int, day: int) -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day_seed ^ 0x2545F491
+	var amounts := SecuritySchedule.for_day(day)
+	var candidates: Array[int] = []
+	for i in range(grid.room_count()):
+		if i != grid.entrance_room and i != grid.exit_room:
+			candidates.append(i)
+	_shuffle(candidates, rng)
+	var camera_rooms: Array[int] = []
+	for room_index in candidates:
+		if camera_rooms.size() >= int(amounts["cameras"]):
+			break
+		camera_rooms.append(room_index)
+		# A camera always watches its own room, so leave a way around it.
+		if not _exit_reachable_avoiding(camera_rooms):
+			camera_rooms.pop_back()
+	var detector_rooms: Array[int] = []
+	for room_index in candidates:
+		if detector_rooms.size() >= int(amounts["detectors"]):
+			break
+		if not camera_rooms.has(room_index):
+			detector_rooms.append(room_index)
+	for room_index in camera_rooms:
+		_spawn_device(SECURITY_CAMERA, room_index, rng)
+	for room_index in detector_rooms:
+		_spawn_device(MOTION_DETECTOR, room_index, rng)
+
+
+func _spawn_device(device_scene: PackedScene, room_index: int, rng: RandomNumberGenerator) -> void:
+	var device := device_scene.instantiate() as SecurityDevice
+	get_tree().current_scene.add_child(device)
+	device.player_spotted.connect(player_spotted.emit)
+	device.setup(room_index, rng)
+	spawned_devices.append(device)
+
+
+## True when the exit can be reached without crossing any of [param blocked].
+func _exit_reachable_avoiding(blocked: Array[int]) -> bool:
+	var visited: Dictionary = {grid.entrance_room: true}
+	var queue: Array[int] = [grid.entrance_room]
+	while not queue.is_empty():
+		var current: int = queue.pop_front()
+		if current == grid.exit_room:
+			return true
+		for neighbor in grid.get_room_neighbors(current):
+			if not visited.has(neighbor) and not blocked.has(neighbor):
+				visited[neighbor] = true
+				queue.append(neighbor)
+	return false
+
 
 ## Rooms that can host a machine row: large ones first, then the rest.
 func _ordered_machine_rooms(rng: RandomNumberGenerator) -> Array[Rect2i]:
