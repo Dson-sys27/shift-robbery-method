@@ -130,6 +130,7 @@ Cuando tu trabajo necesite un cambio en otro bloque, añade una fila aquí en ve
 | Daniel (Bloque 3) | David | He tocado `game_manager.gd` (guardias por día, cámaras, detectores y refuerzos, S43–S46), `casino_grid.gd` (`get_room_cells()`) y `slot_machine.gd`: "Que suertudo" usaba `mini()` y dejaba la probabilidad en 0 (ahora `minf()`), y se podía repetir la tirada con E durante la animación. Revísalo al integrar `board-layout-tests` | Enviado |
 | Daniel (Bloque 3) | Bloque 5 | He tocado Search (visión por salas, recuento y aviso de ruta con cámaras y detectores), la capa `[V]`, el desglose de `HeistResult`, las instrucciones del menú y `translations.csv` (S41–S45). Revisar que encaja con el estilo de la interfaz | Enviado |
 | Daniel (Bloque 3) | Bloque 6 | Faltan sprites 16×16 de cámara de seguridad y detector de movimiento (encendido y apagado); de momento son formas dibujadas por `SecurityOverlay` | Enviado |
+| Álvaro (Bloque 6) | David / Bloque 5 | Añadido reproductor `_outcome_sfx` (bus `SFX`) en `Scripts/singleton/game_manager.gd` para reproducir `SoundWin.mp3` al escapar victorioso (`escape_heist()` / `RUN_END`) y `SoundLose.mp3` al ser capturado (`_on_player_captured()` / `GAME_OVER`) sin cortarse al cambiar de escena (S48) | Enviado |
 
 ## 6. Limpieza pendiente (no borrar sin su dueño)
 

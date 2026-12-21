@@ -44,6 +44,8 @@ const SHOP_UI : PackedScene = preload("res://Scenes/ui/tienda_ui.tscn")
 const PAUSE_MENU : PackedScene = preload("res://Scenes/ui/pause_menu.tscn")
 const HEIST_RESULT : PackedScene = preload("res://Scenes/ui/heist_result.tscn")
 const SONG_CASINO : AudioStream = preload("res://Sounds/Songs/SongCasino.mp3")
+const SOUND_WIN : AudioStream = preload("res://Sounds/Effects/SoundWin.mp3")
+const SOUND_LOSE : AudioStream = preload("res://Sounds/Effects/SoundLose.mp3")
 ## Seconds the capture is shown before the Game Over screen (S31).
 const CAPTURE_PAUSE: float = 1.5
 
@@ -77,6 +79,8 @@ var _turn_token: int = 0
 var _day_seed: int = 0
 var _capture_pending: bool = false
 var _heist_music: AudioStreamPlayer = null
+var _outcome_sfx: AudioStreamPlayer = null
+var _lose_sfx_played: bool = false
 ## Perks bought during Invest, activated when the next day starts.
 var _pending_skills: Dictionary = {}
 ## Perks active only during the current day (S32).
@@ -107,6 +111,13 @@ func _ready() -> void:
 		_heist_music.bus = UiSettings.BUS_MUSIC
 	_heist_music.finished.connect(_on_heist_music_finished)
 	add_child(_heist_music)
+	_outcome_sfx = AudioStreamPlayer.new()
+	_outcome_sfx.name = "HeistOutcomeSfx"
+	_outcome_sfx.volume_db = -5.0
+	_outcome_sfx.process_mode = Node.PROCESS_MODE_ALWAYS
+	if AudioServer.get_bus_index(UiSettings.BUS_SFX) >= 0:
+		_outcome_sfx.bus = UiSettings.BUS_SFX
+	add_child(_outcome_sfx)
 	check_if_loaded()
 	if game_state != GAME_STATE.searching:
 		return
@@ -117,6 +128,9 @@ func _exit_tree() -> void:
 	if _heist_music != null:
 		_heist_music.stop()
 		_heist_music.stream = null
+	if _outcome_sfx != null:
+		_outcome_sfx.stop()
+		_outcome_sfx.stream = null
 
 
 func _process(delta: float) -> void:
@@ -183,8 +197,10 @@ func get_new_exp_mult() -> float:
 func initialize_for_day(day: int) -> void:
 	_turn_token += 1
 	_capture_pending = false
+	_lose_sfx_played = false
 	round_number = 0
 	_stop_heist_music()
+	_stop_outcome_sfx()
 	RunManager.run_log = RunLog.new()
 	# A new run starts on day 1: reset the streak total (S32).
 	if day <= 1:
@@ -255,6 +271,11 @@ func is_skill_queued(id: String) -> bool:
 ## True while SongCasino.mp3 is playing during the Heist phase.
 func is_heist_music_playing() -> bool:
 	return _heist_music != null and _heist_music.playing
+
+
+## True while SoundWin.mp3 or SoundLose.mp3 is playing.
+func is_outcome_sfx_playing() -> bool:
+	return _outcome_sfx != null and _outcome_sfx.playing
 
 
 func next_stage() -> void:
@@ -347,6 +368,8 @@ func _on_player_captured(npc: Node2D) -> void:
 		return
 	_capture_pending = true
 	_stop_heist_music()
+	_lose_sfx_played = true
+	_play_outcome_sfx(SOUND_LOSE)  # TODO: confirm victory/capture audio (P66 / S48)
 	_turn_token += 1
 	turn_phase = TurnPhase.BUSY
 	turn_changed.emit(turn_phase)
@@ -386,8 +409,21 @@ func _ensure_search_phase() -> Node2D:
 
 
 func _on_run_phase_changed(new_phase: RunManager.Phase) -> void:
-	if new_phase == RunManager.Phase.HEIST and is_search_phase():
-		finish_search_phase()
+	match new_phase:
+		RunManager.Phase.HEIST:
+			_stop_outcome_sfx()
+			if is_search_phase():
+				finish_search_phase()
+		RunManager.Phase.GAME_OVER:
+			if not _lose_sfx_played:
+				_lose_sfx_played = true
+				_play_outcome_sfx(SOUND_LOSE)  # TODO: confirm victory/capture audio (P66 / S48)
+		RunManager.Phase.RUN_END:
+			_lose_sfx_played = false
+			_play_outcome_sfx(SOUND_WIN)  # TODO: confirm victory/capture audio (P66 / S48)
+		RunManager.Phase.MENU, RunManager.Phase.SEARCH, RunManager.Phase.INVEST:
+			_lose_sfx_played = false
+			_stop_outcome_sfx()
 
 
 func _reset_level_state() -> void:
@@ -417,6 +453,21 @@ func _start_heist_music() -> void:
 func _stop_heist_music() -> void:
 	if _heist_music != null and _heist_music.playing:
 		_heist_music.stop()
+
+
+func _play_outcome_sfx(stream: AudioStream) -> void:
+	if _outcome_sfx == null or stream == null:
+		return
+	if AudioServer.get_bus_index(UiSettings.BUS_SFX) >= 0:
+		_outcome_sfx.bus = UiSettings.BUS_SFX
+	_outcome_sfx.stop()
+	_outcome_sfx.stream = stream
+	_outcome_sfx.play()
+
+
+func _stop_outcome_sfx() -> void:
+	if _outcome_sfx != null and _outcome_sfx.playing:
+		_outcome_sfx.stop()
 
 
 func _on_heist_music_finished() -> void:
@@ -478,6 +529,8 @@ func escape_heist() -> void:
 	turn_changed.emit(turn_phase)
 	if bounty > RunManager.run_log.stolen_value:
 		RunManager.run_log.add_loot(bounty - RunManager.run_log.stolen_value)
+	if RunManager.run_log.is_success():
+		_play_outcome_sfx(SOUND_WIN)  # TODO: confirm victory/capture audio (P66 / S48)
 	var run_total := total_bounty
 	if RunManager.total_days > 0:
 		run_total = RunManager.money + RunManager.run_log.stolen_value
@@ -490,6 +543,7 @@ func escape_heist() -> void:
 
 
 func _on_heist_result_continued() -> void:
+	_stop_outcome_sfx()
 	if RunManager.phase == RunManager.Phase.HEIST:
 		RunManager.advance()
 	else:
@@ -528,6 +582,7 @@ func _open_shop() -> void:
 		_advance_prototype_day(get_current_day() + 1)
 		return
 	_stop_heist_music()
+	_stop_outcome_sfx()
 	var search := get_tree().get_first_node_in_group("search_phase")
 	if search != null and search.has_method("deactivate_for_overlay"):
 		search.call("deactivate_for_overlay")
