@@ -12,6 +12,21 @@ const PENALTY_PER_WEIGHT: float = 0.05  # 5% loot penalty per 1.0 error weight (
 const MAX_PENALTY_RATIO: float = 0.35   # Hard cap at 35% so escaping always pays out
 
 
+## Error weight at which a guard stepping into the player's zone captures instantly (S64).
+## Tightens in Endless Mode like Balatro's late Antes.
+static func high_alert_threshold(day: int) -> float:
+	if day >= 21:
+		return 1.0
+	if day >= 16:
+		return 2.0
+	return 3.0
+
+
+## Whether accumulated errors have pushed security into High Alert for [param day] (S64).
+func is_high_alert(day: int = 1) -> bool:
+	return total_error_weight() >= high_alert_threshold(day)
+
+
 func add_error(id: StringName, weight: float) -> void:
 	errors.append({"id": id, "weight": weight})
 

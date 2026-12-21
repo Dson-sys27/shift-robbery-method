@@ -1106,7 +1106,8 @@ func _refresh_ui() -> void:
 		return
 	var grid: CasinoGrid = GameManager.grid
 	var day: int = GameManager.get_current_day()
-	_title_label.text = tr("SEARCH  ·  DAY %d") % day
+	var boss_tag := ("  [%s]" % tr("BOSS")) if SecuritySchedule.is_boss_day(day) else ""
+	_title_label.text = (tr("SEARCH  ·  DAY %d") % day) + boss_tag
 	if grid != null:
 		var guard_count := _get_guards().size()
 		var camera_count := 0

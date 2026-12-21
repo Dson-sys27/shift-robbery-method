@@ -418,13 +418,14 @@ func _refresh_all() -> void:
 		if show_intel:
 			var next_day := day + 1
 			var sched := SecuritySchedule.for_day(next_day)
-			_intel_label.text = tr("NEXT HEIST · DAY %d  —  ROOMS: %d  ·  GUARDS: %d  ·  CAMERAS: %d  ·  DETECTORS: %d") % [
+			var boss_tag := ("  [%s]" % tr("BOSS")) if SecuritySchedule.is_boss_day(next_day) else ""
+			_intel_label.text = (tr("NEXT HEIST · DAY %d  —  ROOMS: %d  ·  GUARDS: %d  ·  CAMERAS: %d  ·  DETECTORS: %d") % [
 				next_day,
 				GameManager.get_rooms_for_day(next_day),
 				int(sched["guards"]),
 				int(sched["cameras"]),
 				int(sched["detectors"]),
-			]
+			]) + boss_tag
 	_offers_header_label.text = tr("DAILY BLACK-MARKET OFFERS  (3 RANDOM TACTICAL GADGETS)")
 	_loadout_header_label.text = tr("EQUIPPED GADGETS FOR HEIST  (%d / %d SLOTS  ·  USE WITH [1]-[3])") % [
 		GameManager.inventory.size(), GameManager.MAX_INVENTORY_SLOTS]

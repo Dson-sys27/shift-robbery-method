@@ -182,7 +182,8 @@ func _run_turn(max_steps: int) -> void:
 			return
 		steps += 1
 		check_player()
-		if was_chasing and _is_capturing():
+		var high_alert := RunManager.run_log.is_high_alert(GameManager.get_current_day())
+		if (was_chasing or high_alert) and _is_capturing():
 			_capture()
 			return
 	_finish_turn()

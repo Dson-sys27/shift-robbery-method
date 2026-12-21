@@ -356,20 +356,23 @@ func _refresh_dynamic_state() -> void:
 	var cracking_safe: bool = GameManager.is_player_cracking_safe()
 	var safe_open: bool = GameManager.is_safe_opened()
 	var inv_key := ",".join(GameManager.inventory)
+	var is_boss: bool = SecuritySchedule.is_boss_day(day)
+	var high_alert: bool = RunManager.run_log.is_high_alert(day)
 
-	var key := "%s|%d|%d|%d|%d|%d|%d|%s|%d|%.2f|%s|%s|%s|%s|%s" % [
+	var key := "%s|%d|%d|%d|%d|%d|%d|%s|%d|%.2f|%s|%s|%s|%s|%s|%s|%s" % [
 		UiSettings.current_locale, day, total_days, round_num, moves_left, max_moves,
 		player_room, str(is_p_turn), err_count, err_weight, str(has_route), str(route_shown),
-		str(cracking_safe), str(safe_open), inv_key]
+		str(cracking_safe), str(safe_open), inv_key, str(is_boss), str(high_alert)]
 
 	if key != _cached_state_key:
 		_cached_state_key = key
+		var boss_tag := ("  [%s]" % tr("BOSS")) if is_boss else ""
 		if RunManager.endless_mode:
-			_day_round_label.text = tr("CASINO  ·  DAY %d (ENDLESS)  ·  ROUND %d") % [day, round_num]
+			_day_round_label.text = (tr("CASINO  ·  DAY %d (ENDLESS)  ·  ROUND %d") % [day, round_num]) + boss_tag
 		elif total_days > 0:
-			_day_round_label.text = tr("CASINO  ·  DAY %d / %d  ·  ROUND %d") % [day, total_days, round_num]
+			_day_round_label.text = (tr("CASINO  ·  DAY %d / %d  ·  ROUND %d") % [day, total_days, round_num]) + boss_tag
 		else:
-			_day_round_label.text = tr("CASINO  ·  DAY %d  ·  ROUND %d") % [day, round_num]
+			_day_round_label.text = (tr("CASINO  ·  DAY %d  ·  ROUND %d") % [day, round_num]) + boss_tag
 
 		if _objective_label != null:
 			if safe_open:
@@ -412,7 +415,11 @@ func _refresh_dynamic_state() -> void:
 			_pips_box.visible = false
 			_context_label.text = ""
 
-		_errors_label.text = tr("ERRORS: %d (%.1f)") % [err_count, err_weight]
+		var alert_limit := RunLog.high_alert_threshold(day)
+		if high_alert:
+			_errors_label.text = tr("HIGH ALERT! %.1f/%.1f (INSTANT BUST)") % [err_weight, alert_limit]
+		else:
+			_errors_label.text = tr("ERRORS: %d (%.1f / %.1f)") % [err_count, err_weight, alert_limit]
 		_route_button.visible = has_route
 		if has_route:
 			_route_button.text = tr("ROUTE [R]: ON") if route_shown else tr("ROUTE [R]: OFF")

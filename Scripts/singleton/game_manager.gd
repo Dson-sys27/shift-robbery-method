@@ -1147,7 +1147,12 @@ func _spawn_safe_treasure(day_seed: int, day: int) -> void:
 		return
 	var min_reward := 300 + (day - 1) * 125
 	var max_reward := 400 + (day - 1) * 160
-	var reward := int(round(float(rng.randi_range(min_reward, max_reward)) / 25.0)) * 25
+	var raw_reward := float(rng.randi_range(min_reward, max_reward))
+	if SecuritySchedule.is_boss_day(day):
+		raw_reward *= 1.35
+	if day > 15:
+		raw_reward *= pow(1.25, float(SecuritySchedule.ante_for_day(day) - 5))
+	var reward := int(round(raw_reward / 25.0)) * 25
 	var safe := SAFE_TREASURE.instantiate() as SafeTreasure
 	if safe == null:
 		return
@@ -1411,11 +1416,15 @@ func _spawn_guard(zone_index: int, guard_seed: int) -> StalkerNpc:
 ## Long heists get harder: a new guard walks in through the entrance and heads to
 ## the zone where the player is at that moment (S46).
 func _spawn_reinforcement_if_due() -> void:
-	if SecuritySchedule.rounds_until_reinforcement(round_number, get_current_day()) > 0:
+	var day := get_current_day()
+	if SecuritySchedule.rounds_until_reinforcement(round_number, day) > 0:
 		return
-	var guard := _spawn_guard(grid.entrance_zone, _day_seed ^ (0x165667B1 * round_number))
-	guard.investigate(grid.zone_at_cell(grid.player_cell))
-	print("[Security] Reinforcement guard arrived on round %d." % round_number)
+	var batch := SecuritySchedule.reinforcement_batch_size(day)
+	var target_zone := grid.zone_at_cell(grid.player_cell)
+	for i in range(batch):
+		var guard := _spawn_guard(grid.entrance_zone, _day_seed ^ (0x165667B1 * (round_number * 13 + i)))
+		guard.investigate(target_zone)
+	print("[Security] %d reinforcement guard(s) arrived on round %d." % [batch, round_number])
 
 
 ## Distinct zones for the NPCs, far enough not to see the player at the start.

@@ -310,7 +310,7 @@ func get_briefing_text() -> String:
 		tr("2. HEIST: Move up to 3 steps per turn (WASD/Arrows). Click END TURN or press SHIFT to pass. Reinforcements arrive from round 10-12 depending on the day!"),
 		tr("3. LOOT: Opening the Vault Safe is MANDATORY to exit ([E] 2T silent or [F] loud). Gold Pallets ([E], 1 move) & Slot Machines ([E], from day 3) are bonus."),
 		tr("4. GADGETS: Spend your loot in the Black Market between days (up to 3 slots). Trigger gadgets during your turn via HUD click or keys [1]-[3]."),
-		tr("5. ERRORS: Being spotted or triggering alarms adds a -5% loot penalty per 1.0 weight (capped at -35%). Cameras, arches & vases (day 3+) alert guards."),
+		tr("5. ERRORS: Errors cut loot by -5%/weight (max -35%). At 3.0 weight (2.0 D16+, 1.0 D21+), a guard stepping in busts you instantly!"),
 		tr("6. GOAL: Survive 15 days to win (then start over or push Endless!). Layers: [V] Vision  ·  [N] Noise  ·  [R] Route  ·  [ESC] Pause"),
 	]
 	return "\n\n".join(lines)
