@@ -226,6 +226,18 @@ func _draw_horizontal_corridor(rect: Rect2i, grid: CasinoGrid) -> void:
 	# Side caps at corridor mouths
 	_paint_edge("left_wall", Vector2i(x0 - 1, y0), grid)
 	_paint_edge("right_wall", Vector2i(x1 + 1, y0), grid)
+	# Upper-wall corners belong on the TOP row of the strip, as in the casino
+	# example. Repaint both end columns with a full cap strip so the corner
+	# tiles (14,18)/(16,18) land on that row (S40).
+	var top_y := y0 - CasinoGrid.TOP_WALL_HEIGHT
+	_repaint_corner_cap(Vector2i(x0, top_y), "strip_cap_right_of_door", grid)
+	_repaint_corner_cap(Vector2i(x1, top_y), "strip_cap_left_of_door", grid)
+
+
+func _repaint_corner_cap(pos: Vector2i, name: String, grid: CasinoGrid) -> void:
+	if _pattern_covers_walkable(name, pos, grid):
+		return
+	_paint(casino_layer, name, pos)
 
 
 func _paint_corridor_top_strip(x: int, top_y: int, grid: CasinoGrid) -> void:
