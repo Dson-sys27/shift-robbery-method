@@ -61,13 +61,15 @@ const TEX_BLACKJACK : Texture2D = preload("res://Textures/Casino Elements/blackj
 const TEX_ROULETTE : Texture2D = preload("res://Textures/Casino Elements/roulette_table.png")
 const TEX_LUCKY_DICE : Texture2D = preload("res://Textures/Casino Elements/lucky_dice_sculpture.png")
 const TEX_JACKPOT_WHEEL : Texture2D = preload("res://Textures/Casino Elements/jackpot_wheel.png")
+const TEX_COCKTAIL_TABLE : Texture2D = preload("res://Textures/Casino Elements/cocktail_table.png")
+const TEX_ATM_MACHINE : Texture2D = preload("res://Textures/Casino Elements/atm_machine.png")
 ## Seconds to play clipped device/pot alert sounds (S53, S54).
 const ALERT_CLIP_DURATION: float = 1.0
 const ALERT_PLAYER_POOL_SIZE: int = 3
 ## Minimum day (exclusive) before breakable pot rooms can appear (S54, S61).
 const POT_ROOM_MIN_DAY_EXCLUSIVE: int = 2
 const POT_ROOM_MAX_PER_LEVEL: int = 4
-const DECOR_ROOM_CHANCE: float = 0.65
+const DECOR_ROOM_CHANCE: float = 0.78
 const MAX_INVENTORY_SLOTS: int = 3
 const LOUD_SAFE_ALERT_RADIUS: int = 4
 ## Seconds the capture is shown before the Game Over screen (S31).
@@ -1539,14 +1541,18 @@ func _spawn_security_devices(day_seed: int, day: int) -> void:
 
 	var camera_zones: Array[int] = []
 	var filmed_zones: Array[int] = []
+	var used_cam_rooms: Dictionary = {}
 	for zone_index in candidates:
 		if camera_zones.size() >= int(amounts["cameras"]):
 			break
-		if filmed_zones.has(zone_index):
+		var z_room := grid.get_zone_room(zone_index)
+		if filmed_zones.has(zone_index) or used_cam_rooms.has(z_room):
 			continue
-		var filmed := filmed_zones + grid.get_room_zones(grid.get_zone_room(zone_index))
+		var filmed: Array[int] = filmed_zones.duplicate()
+		filmed.append(zone_index)
 		if _exit_reachable_avoiding(filmed):
 			camera_zones.append(zone_index)
+			used_cam_rooms[z_room] = true
 			filmed_zones = filmed
 	for zone_index in camera_zones:
 		_spawn_device(SECURITY_CAMERA, zone_index, rng)
@@ -1708,7 +1714,7 @@ func _spawn_casino_decorations(day_seed: int) -> void:
 		if device is BreakablePotRoom:
 			skip_rooms[(device as BreakablePotRoom).room_index] = true
 		elif device is SecurityCamera:
-			var cam_rect := grid.get_room_rect((device as SecurityCamera).room_index)
+			var cam_rect := grid.get_zone_rect((device as SecurityCamera).zone_index)
 			camera_corner_cells[Vector2i(cam_rect.end.x - 1, cam_rect.position.y)] = true
 			camera_corner_cells[Vector2i(cam_rect.end.x - 2, cam_rect.position.y)] = true
 	for node in get_tree().get_nodes_in_group("slot_machine_spawn"):
@@ -1773,26 +1779,41 @@ func _decorate_casino_room(room_idx: int, rng: RandomNumberGenerator, blocked_ce
 		return
 
 	var is_big := slots.size() > 1
-	var theme := 3 if (is_big and rng.randf() < 0.6) else rng.randi_range(0, 2)
+	var theme := 4 if (is_big and rng.randf() < 0.65) else rng.randi_range(0, 3)
 	var placed: Dictionary = {}
 
 	match theme:
 		0: # Roulette & Lucky Dice corners
 			_try_place_decor(edge_pool, placed, TEX_ROULETTE, Vector2(0, -2), 0.48, rng.randf() < 0.5)
-			if rng.randf() < 0.7:
+			if rng.randf() < 0.75:
 				_try_place_decor(edge_pool, placed, TEX_LUCKY_DICE, Vector2(0, -4), 0.48, false)
+			if rng.randf() < 0.5:
+				_try_place_decor(edge_pool, placed, TEX_COCKTAIL_TABLE, Vector2(0, -3), 0.48, false)
 		1: # Blackjack & Jackpot side parlor
 			_try_place_decor(edge_pool, placed, TEX_BLACKJACK, Vector2(0, -2), 0.48, rng.randf() < 0.5)
 			if not top_wall_cells.is_empty() and rng.randf() < 0.65:
 				_try_place_decor(top_wall_cells, placed, TEX_JACKPOT_WHEEL, Vector2(0, -6), 0.48, false)
+			if rng.randf() < 0.5:
+				_try_place_decor(edge_pool, placed, TEX_COCKTAIL_TABLE, Vector2(0, -3), 0.48, false)
 		2: # Jackpot Wheel & Lucky Dice showcase
 			_try_place_decor(upper_or_edge, placed, TEX_JACKPOT_WHEEL, Vector2(0, -6), 0.48, false)
 			_try_place_decor(edge_pool, placed, TEX_LUCKY_DICE, Vector2(0, -4), 0.48, false)
-		3: # Grand gaming perimeter (merged rooms)
+			if not top_wall_cells.is_empty() and rng.randf() < 0.45:
+				_try_place_decor(top_wall_cells, placed, TEX_ATM_MACHINE, Vector2(0, -5), 0.48, false)
+		3: # VIP Cocktail & ATM Lounge
+			_try_place_decor(edge_pool, placed, TEX_COCKTAIL_TABLE, Vector2(0, -3), 0.48, false)
+			if not top_wall_cells.is_empty():
+				_try_place_decor(top_wall_cells, placed, TEX_ATM_MACHINE, Vector2(0, -5), 0.48, rng.randf() < 0.4)
+			if rng.randf() < 0.65:
+				_try_place_decor(edge_pool, placed, TEX_COCKTAIL_TABLE, Vector2(0, -3), 0.48, true)
+		4: # Grand gaming perimeter (merged rooms)
 			_try_place_decor(edge_pool, placed, TEX_ROULETTE, Vector2(0, -2), 0.48, false)
 			_try_place_decor(edge_pool, placed, TEX_BLACKJACK, Vector2(0, -2), 0.48, true)
 			_try_place_decor(upper_or_edge, placed, TEX_JACKPOT_WHEEL, Vector2(0, -6), 0.48, false)
 			_try_place_decor(edge_pool, placed, TEX_LUCKY_DICE, Vector2(0, -4), 0.48, false)
+			if not top_wall_cells.is_empty():
+				_try_place_decor(top_wall_cells, placed, TEX_ATM_MACHINE, Vector2(0, -5), 0.48, false)
+			_try_place_decor(edge_pool, placed, TEX_COCKTAIL_TABLE, Vector2(0, -3), 0.48, false)
 
 
 func _can_place_perimeter_decor(cell: Vector2i, room_rect: Rect2i, blocked_cells: Dictionary) -> bool:

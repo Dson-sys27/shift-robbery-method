@@ -863,7 +863,7 @@ func _count_route_danger_steps() -> int:
 	for device in GameManager.spawned_devices:
 		var camera := device as SecurityCamera
 		if camera != null:
-			for zone_idx in camera.pan_zones + GameManager.grid.get_room_zones(camera.room_index):
+			for zone_idx in camera.pan_zones + [camera.zone_index]:
 				danger_zones[zone_idx] = true
 			continue
 		var detector := device as MotionDetector

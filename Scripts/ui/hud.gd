@@ -481,7 +481,7 @@ func _update_context_prompt(player_room: int) -> void:
 		return
 	if GameManager.active_safe != null and is_instance_valid(GameManager.active_safe) \
 			and not GameManager.active_safe.is_open and GameManager.active_safe.room_index == player_room:
-		_context_label.text = tr("[E] CRACK SAFE (2T)  ·  [F] FORCE (LOUD)")
+		_context_label.text = tr("[E] CRACK SAFE (2T)  ·  [F] FORCE (1T, LOUD)")
 		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
 		return
 	if _room_has_minor_treasure(player_room):

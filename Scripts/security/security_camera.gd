@@ -1,14 +1,13 @@
 class_name SecurityCamera
 extends SecurityDevice
-## Camera that always watches its whole room, however big, plus one zone next to
-## it, which changes every round in a fixed order (S44, S51). In a big room it
-## detects the player again every round spent inside (S52).
-## TODO: camera rules are not confirmed (P38, P76 / S44, S51, S52).
+## Camera that watches only its single zone (1 square) plus one adjacent zone
+## (1 square) that rotates every round in a fixed order (S44, S65).
+## TODO: camera rules are not confirmed (P38, P76 / S44, S65).
 
 const ERROR_ID := &"spotted_camera"
 const ERROR_WEIGHT := 0.4
 
-## Zones outside the room that the camera cycles through.
+## Single adjacent zones that the camera cycles through.
 var pan_zones: Array[int] = []
 ## Room the camera is mounted in.
 var room_index := -1
@@ -23,16 +22,19 @@ func setup(index: int, rng: RandomNumberGenerator) -> void:
 	super(index, rng)
 	var grid: CasinoGrid = GameManager.grid
 	room_index = grid.get_zone_room(index)
-	var rect := grid.get_room_rect(room_index)
-	# Mounted high on the upper-right wall corner so its bracket meets the right wall.
-	global_position = grid.cell_to_world(Vector2i(rect.end.x - 1, rect.position.y)) + Vector2(1.0, -14.0)
+	var rect := grid.get_zone_rect(index)
+	var has_back_wall := not grid.is_walkable(Vector2i(rect.end.x - 1, rect.position.y - 1))
+	if has_back_wall:
+		# Mounted high on the upper-right wall corner so its bracket meets the right wall.
+		global_position = grid.cell_to_world(Vector2i(rect.end.x - 1, rect.position.y)) + Vector2(1.0, -14.0)
+	else:
+		# Lower zone of a vertical merged room: mount on the right side wall.
+		global_position = grid.cell_to_world(Vector2i(rect.end.x - 1, rect.position.y)) + Vector2(4.0, -2.0)
 	pan_zones.clear()
-	for zone in grid.get_room_zones(room_index):
-		for neighbor in grid.get_zone_neighbors(zone):
-			# The entrance and the exit are never watched.
-			if grid.get_zone_room(neighbor) != room_index and not grid.is_endpoint_zone(neighbor) \
-					and not pan_zones.has(neighbor):
-				pan_zones.append(neighbor)
+	for neighbor in grid.get_zone_neighbors(index):
+		# Always a single adjacent zone; the entrance and the exit are never watched.
+		if not grid.is_endpoint_zone(neighbor) and not pan_zones.has(neighbor):
+			pan_zones.append(neighbor)
 	pan_zones.sort()
 	_pan_offset = rng.randi_range(0, maxi(pan_zones.size() - 1, 0))
 	_refresh_visual()
@@ -51,7 +53,7 @@ func get_next_pan_zone() -> int:
 func is_watching(index: int) -> bool:
 	if index < 0 or is_disabled() or GameManager.is_smoke_active():
 		return false
-	return GameManager.grid.get_zone_room(index) == room_index or index == get_pan_zone()
+	return index == zone_index or index == get_pan_zone()
 
 
 func _pan_zone_at(round_number: int) -> int:
@@ -65,15 +67,7 @@ func _on_player_moved(_from_zone: int, _to_zone: int) -> void:
 
 
 func _on_round_started() -> void:
-	# Staying in a big room is a new sighting each round (S52).
-	if _is_big_room() and GameManager.grid.get_zone_room(_player_zone) == room_index:
-		_player_in_view = false
 	_look()
-
-
-## True when the camera's room was merged from several board slots.
-func _is_big_room() -> bool:
-	return GameManager.grid.get_room_zones(room_index).size() > 1
 
 
 func _look() -> void:

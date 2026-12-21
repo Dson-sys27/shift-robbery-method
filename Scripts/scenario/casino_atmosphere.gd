@@ -16,6 +16,7 @@ var _backdrop: Node2D = null
 var _detail: Node2D = null
 var _time: float = 0.0
 var _sconces: Array[Dictionary] = []
+var _wall_frames: Array[Dictionary] = []
 var _room_themes: Array[String] = []
 
 
@@ -82,23 +83,30 @@ func _classify_rooms() -> void:
 
 func _build_sconces() -> void:
 	_sconces.clear()
+	_wall_frames.clear()
 	if _grid == null:
 		return
-	var camera_rooms: Dictionary = {}
+	var camera_wall_cols: Dictionary = {}
 	for device in GameManager.spawned_devices:
 		if device is SecurityCamera:
-			camera_rooms[(device as SecurityCamera).room_index] = true
+			var cam := device as SecurityCamera
+			var cam_rect := _grid.get_zone_rect(cam.zone_index)
+			if not _grid.is_walkable(Vector2i(cam_rect.end.x - 1, cam_rect.position.y - 1)):
+				var cols: Dictionary = camera_wall_cols.get(cam.room_index, {})
+				cols[cam_rect.end.x - 1] = true
+				camera_wall_cols[cam.room_index] = cols
 
 	var rooms := _grid.get_rooms()
 	for r in range(rooms.size()):
 		var room := rooms[r]
 		var door_row := room.position.y - 1
+		var cam_cols: Dictionary = camera_wall_cols.get(r, {})
 		var solid_cols: Array[int] = []
 		for x in range(room.position.x, room.end.x):
 			if _grid.is_walkable(Vector2i(x, door_row)):
 				continue
-			# Leave top-right corner clear where SecurityCamera mounts.
-			if camera_rooms.has(r) and x >= room.end.x - 1:
+			# Leave the specific corner column clear where SecurityCamera mounts.
+			if cam_cols.has(x):
 				continue
 			solid_cols.append(x)
 		if solid_cols.is_empty():
@@ -112,12 +120,32 @@ func _build_sconces() -> void:
 			picks = [solid_cols[solid_cols.size() / 2]]
 		var theme := _room_themes[r] if r < _room_themes.size() else "crimson"
 		var sconce_y := float((room.position.y - 2) * CELL_SIZE) + CELL_SIZE * 0.5
+		var used_sconce_cols: Dictionary = {}
 		for col_x in picks:
+			used_sconce_cols[col_x] = true
 			_sconces.append({
 				"pos": Vector2(float(col_x * CELL_SIZE) + CELL_SIZE * 0.5, sconce_y),
 				"phase": float(col_x * 17 + r * 31) * 0.37,
 				"theme": theme,
 			})
+		# Add framed gilt casino artwork/plaques centered on bare back-wall columns.
+		var frame_y := float(room.position.y - 3) * float(CELL_SIZE) + float(CELL_SIZE) * 1.15
+		var last_frame_col := -999
+		for col_x in solid_cols:
+			if col_x - last_frame_col < 3:
+				continue
+			if used_sconce_cols.has(col_x) or used_sconce_cols.has(col_x - 1) or used_sconce_cols.has(col_x + 1):
+				continue
+			if cam_cols.has(col_x) or cam_cols.has(col_x - 1) or cam_cols.has(col_x + 1):
+				continue
+			if solid_cols.has(col_x - 1) and solid_cols.has(col_x + 1):
+				_wall_frames.append({
+					"pos": Vector2(float(col_x * CELL_SIZE) + float(CELL_SIZE) * 0.5, frame_y),
+					"theme": theme,
+					"seed": col_x * 13 + r * 29,
+				})
+				last_frame_col = col_x
+				used_sconce_cols[col_x] = true
 
 
 func _draw_backdrop() -> void:
@@ -206,6 +234,7 @@ func _draw_details() -> void:
 		_draw_room_walls_and_molding(room, theme, cs)
 		_draw_room_floor_ao_and_inlay(room, theme, cs)
 	_draw_corridor_thresholds(cs)
+	_draw_wall_frames()
 	_draw_sconces()
 
 
@@ -317,6 +346,25 @@ func _draw_room_floor_ao_and_inlay(room: Rect2i, theme: String, cs: float) -> vo
 				_detail.draw_circle(center, med_r * 0.25, Color(1.0, 0.88, 0.45, 0.16))
 			else:
 				_detail.draw_arc(center, med_r * 0.52, 0.0, TAU, 20, Color(diamond_col.r, diamond_col.g, diamond_col.b, 0.18), 1.0)
+	if theme == "vip_blue":
+		# Soft warm overhead chandelier glow in grand merged rooms
+		var c_pos := floor_rect.get_center()
+		var c_pulse := 0.90 + 0.10 * sin(_time * 1.4 + float(room.position.x))
+		_detail.draw_circle(c_pos, minf(floor_rect.size.x, floor_rect.size.y) * 0.36, Color(1.0, 0.86, 0.52, 0.06 * c_pulse))
+		_detail.draw_circle(c_pos, minf(floor_rect.size.x, floor_rect.size.y) * 0.18, Color(1.0, 0.90, 0.62, 0.08 * c_pulse))
+	if theme in ["entrance", "exit", "vault"]:
+		# Subtle VIP brass & crimson velvet corner stanchions (strictly outer corners)
+		var post_col := Color(0.95, 0.80, 0.34, 0.92)
+		var base_col := Color(0.18, 0.12, 0.06, 0.85)
+		var rope_col := Color(0.72, 0.14, 0.22, 0.80) if theme != "vault" else Color(0.92, 0.78, 0.34, 0.75)
+		var p_left := floor_rect.position + Vector2(6.0, 6.0)
+		var p_right := Vector2(floor_rect.end.x - 6.0, floor_rect.position.y + 6.0)
+		for p: Vector2 in [p_left, p_right]:
+			_detail.draw_rect(Rect2(p.x - 2.0, p.y + 1.0, 4.0, 2.0), base_col)
+			_detail.draw_rect(Rect2(p.x - 1.0, p.y - 4.0, 2.0, 6.0), post_col)
+			_detail.draw_circle(p + Vector2(0.0, -4.5), 1.6, Color(1.0, 0.90, 0.55, 0.95))
+		_detail.draw_line(p_left + Vector2(1.0, -2.5), p_left + Vector2(8.0, 1.0), rope_col, 1.2)
+		_detail.draw_line(p_right + Vector2(-1.0, -2.5), p_right + Vector2(-8.0, 1.0), rope_col, 1.2)
 	if theme == "vault":
 		# Subtle polished travertine marble sheen diagonal highlight
 		var sheen := PackedVector2Array([
@@ -349,6 +397,13 @@ func _draw_corridor_thresholds(cs: float) -> void:
 			_detail.draw_rect(Rect2(rect.position.x, rect.end.y - 2.0, rect.size.x, 2.0), ao_col)
 			# Subtle marble sheen stripe along horizontal hallway
 			_detail.draw_rect(Rect2(rect.position.x + 3.0, rect.position.y + 4.0, maxf(rect.size.x - 6.0, 0.0), 3.0), Color(1.0, 0.96, 0.86, 0.08))
+			# Ornamental dark-crimson velvet carpet runner with thin gold piping
+			var h_run_w := maxf(rect.size.x - 4.0, 0.0)
+			var h_run_y := rect.position.y + rect.size.y * 0.25
+			var h_run_h := rect.size.y * 0.50
+			_detail.draw_rect(Rect2(rect.position.x + 2.0, h_run_y, h_run_w, h_run_h), Color(0.46, 0.08, 0.14, 0.62))
+			_detail.draw_line(Vector2(rect.position.x + 2.0, h_run_y + 1.0), Vector2(rect.end.x - 2.0, h_run_y + 1.0), Color(0.95, 0.80, 0.34, 0.55), 1.0)
+			_detail.draw_line(Vector2(rect.position.x + 2.0, h_run_y + h_run_h - 1.0), Vector2(rect.end.x - 2.0, h_run_y + h_run_h - 1.0), Color(0.95, 0.80, 0.34, 0.55), 1.0)
 			# Brass doorway threshold plates at left & right mouths
 			_detail.draw_rect(Rect2(rect.position.x, rect.position.y + 1.0, 2.0, rect.size.y - 2.0), plate_col)
 			_detail.draw_line(Vector2(rect.position.x + 2.0, rect.position.y + 1.0), Vector2(rect.position.x + 2.0, rect.end.y - 1.0), plate_edge, 1.0)
@@ -357,11 +412,62 @@ func _draw_corridor_thresholds(cs: float) -> void:
 		else:
 			_detail.draw_rect(Rect2(rect.position.x, rect.position.y, 2.0, rect.size.y), ao_col)
 			_detail.draw_rect(Rect2(rect.end.x - 2.0, rect.position.y, 2.0, rect.size.y), ao_col)
+			# Ornamental dark-crimson velvet carpet runner with thin gold piping
+			var v_run_h := maxf(rect.size.y - 4.0, 0.0)
+			var v_run_x := rect.position.x + rect.size.x * 0.25
+			var v_run_w := rect.size.x * 0.50
+			_detail.draw_rect(Rect2(v_run_x, rect.position.y + 2.0, v_run_w, v_run_h), Color(0.46, 0.08, 0.14, 0.62))
+			_detail.draw_line(Vector2(v_run_x + 1.0, rect.position.y + 2.0), Vector2(v_run_x + 1.0, rect.end.y - 2.0), Color(0.95, 0.80, 0.34, 0.55), 1.0)
+			_detail.draw_line(Vector2(v_run_x + v_run_w - 1.0, rect.position.y + 2.0), Vector2(v_run_x + v_run_w - 1.0, rect.end.y - 2.0), Color(0.95, 0.80, 0.34, 0.55), 1.0)
 			# Brass doorway threshold plates at top & bottom mouths
 			_detail.draw_rect(Rect2(rect.position.x + 1.0, rect.position.y, rect.size.x - 2.0, 2.0), plate_col)
 			_detail.draw_line(Vector2(rect.position.x + 1.0, rect.position.y + 2.0), Vector2(rect.end.x - 1.0, rect.position.y + 2.0), plate_edge, 1.0)
 			_detail.draw_rect(Rect2(rect.position.x + 1.0, rect.end.y - 2.0, rect.size.x - 2.0, 2.0), plate_col)
 			_detail.draw_line(Vector2(rect.position.x + 1.0, rect.end.y - 2.0), Vector2(rect.end.x - 1.0, rect.end.y - 2.0), plate_edge, 1.0)
+
+
+func _draw_wall_frames() -> void:
+	for f in _wall_frames:
+		var pos: Vector2 = f["pos"]
+		var theme: String = str(f["theme"])
+		var fw := 14.0
+		var fh := 16.0
+		var outer := Rect2(pos - Vector2(fw * 0.5, fh * 0.5), Vector2(fw, fh))
+		var inner := outer.grow(-2.0)
+		var canvas_col := Color(0.28, 0.07, 0.12, 0.92)
+		var emblem_col := Color(0.95, 0.80, 0.34, 0.88)
+		if theme == "vip_blue":
+			canvas_col = Color(0.08, 0.16, 0.36, 0.94)
+			emblem_col = Color(0.72, 0.88, 1.0, 0.90)
+		elif theme == "vault":
+			canvas_col = Color(0.16, 0.20, 0.28, 0.96)
+			emblem_col = Color(0.96, 0.84, 0.40, 0.95)
+		elif theme == "entrance":
+			canvas_col = Color(0.07, 0.24, 0.16, 0.92)
+			emblem_col = Color(0.45, 0.98, 0.64, 0.88)
+		elif theme == "exit":
+			canvas_col = Color(0.06, 0.20, 0.30, 0.92)
+			emblem_col = Color(0.42, 0.92, 1.0, 0.90)
+		# Drop shadow, dark mahogany frame, gilt bevel & varied themed motif
+		_detail.draw_rect(Rect2(outer.position + Vector2(1.0, 1.5), outer.size), Color(0.0, 0.0, 0.0, 0.32))
+		_detail.draw_rect(outer, Color(0.22, 0.13, 0.06, 0.96))
+		_detail.draw_rect(outer.grow(-0.5), Color(0.90, 0.74, 0.30, 0.86), false, 1.0)
+		_detail.draw_rect(inner, canvas_col)
+		var motif := absi(int(f["seed"])) % 3
+		if motif == 0:
+			var diamond := PackedVector2Array([
+				pos + Vector2(0.0, -3.5),
+				pos + Vector2(3.0, 0.0),
+				pos + Vector2(0.0, 3.5),
+				pos + Vector2(-3.0, 0.0),
+			])
+			_detail.draw_colored_polygon(diamond, emblem_col)
+		elif motif == 1:
+			_detail.draw_rect(Rect2(pos + Vector2(-3.5, -2.5), Vector2(7.0, 1.8)), emblem_col)
+			_detail.draw_rect(Rect2(pos + Vector2(-2.5, 0.7), Vector2(5.0, 1.8)), Color(emblem_col.r, emblem_col.g, emblem_col.b, 0.78))
+		else:
+			_detail.draw_arc(pos, 3.0, 0.0, TAU, 14, emblem_col, 1.1)
+			_detail.draw_circle(pos, 1.2, emblem_col)
 
 
 func _draw_sconces() -> void:

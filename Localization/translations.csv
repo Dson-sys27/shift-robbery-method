@@ -231,3 +231,6 @@ keys,en,es
 "ERRORS: %d (%.1f / %.1f)","ERRORS: %d (%.1f / %.1f)","ERRORES: %d (%.1f / %.1f)"
 "BOSS","BOSS","JEFE"
 "5. ERRORS: Errors cut loot by -5%/weight (max -35%). At 3.0 weight (2.0 D16+, 1.0 D21+), a guard stepping in busts you instantly!","5. ERRORS: Errors cut loot by -5%/weight (max -35%). At 3.0 weight (2.0 D16+, 1.0 D21+), a guard stepping in busts you instantly!","5. ERRORES: Restan -5% de botín/peso (máx. -35%). Con 3.0 (2.0 D16+, 1.0 D21+), ¡un guardia que entre en tu zona te atrapa al instante!"
+"[F] FORCE (1 TURN, LOUD!)","[F] FORCE (1 TURN, LOUD!)","[F] FORZAR (1 TURNO, ¡RUIDO!)"
+"[E] CRACK SAFE (2T)  ·  [F] FORCE (1T, LOUD)","[E] CRACK SAFE (2T)  ·  [F] FORCE (1T, LOUD)","[E] ABRIR CAJA (2T)  ·  [F] FORZAR (1T, RUIDO)"
+"3. LOOT: Opening the Vault Safe is MANDATORY to exit ([E] 2T silent or [F] 1T loud). Gold Pallets ([E], 1 move) & Slot Machines ([E], from day 3) are bonus.","3. LOOT: Opening the Vault Safe is MANDATORY to exit ([E] 2T silent or [F] 1T loud). Gold Pallets ([E], 1 move) & Slot Machines ([E], from day 3) are bonus.","3. BOTÍN: Abrir la Caja Fuerte es OBLIGATORIO para salir ([E] 2T silencio o [F] 1T ruido). Lingotes y tragaperras (día 3+) son extra."

@@ -5,8 +5,8 @@ extends InteractivePref
 ## When the player stands in its room during their turn, offers two ways to open:
 ## 1) Press E (or click Silent Crack): spends 2 complete player turns silently
 ##    and plays SoundGetCoin2.mp3 when opened.
-## 2) Click Force Open [F]: opens immediately (0 turns), plays SoundPlayerNoise.mp3
-##    and alerts nearby guards to investigate.
+## 2) Click Force Open [F]: spends 1 full player turn, plays SoundPlayerNoise.mp3
+##    and alerts nearby guards to investigate (S65).
 ## Can also be opened instantly & silently with the "abrecajas_silencioso" gadget.
 ## TODO: safe reward scaling and 2-turn silent vs loud rules are not confirmed (P87, P91 / S57).
 
@@ -116,7 +116,7 @@ func resolve_second_cracking_turn() -> void:
 	GameManager.end_player_turn()
 
 
-## Option 2: Opens immediately (0 turns), plays SoundPlayerNoise.mp3 and alerts guards.
+## Option 2: Forces open spending 1 full turn, plays SoundPlayerNoise.mp3 and alerts guards (S65).
 func open_loud_instant() -> void:
 	if is_open or cracking_turns_left > 0 or not GameManager.is_player_turn():
 		return
@@ -125,7 +125,16 @@ func open_loud_instant() -> void:
 	var player_node := get_tree().get_first_node_in_group("player")
 	if player_node != null and bool(player_node.get("is_moving")):
 		return
+	if player_node != null:
+		player_node.set("moves_left", 0)
+		player_node.set("is_moving", true)
 	_complete_open(true)
+	await get_tree().create_timer(0.35).timeout
+	if player_node != null and is_instance_valid(player_node):
+		player_node.set("is_moving", false)
+	if not is_inside_tree() or GameManager.is_capture_pending():
+		return
+	GameManager.end_player_turn()
 
 
 ## Gadget hook ("abrecajas_silencioso"): opens immediately (0 turns) with zero noise.
@@ -236,7 +245,7 @@ func _refresh_prompt_texts() -> void:
 		return
 	_title_label.text = tr("VAULT SAFE  ·  EST. +$%d") % reward_value
 	_silent_btn.text = tr("[E] SILENT (2 TURNS)")
-	_loud_btn.text = tr("[F] INSTANT (LOUD!)")
+	_loud_btn.text = tr("[F] FORCE (1 TURN, LOUD!)")
 	_gadget_btn.text = tr("USE SAFE CRACKER (INSTANT & SILENT)")
 
 

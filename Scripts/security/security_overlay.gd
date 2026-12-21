@@ -155,8 +155,7 @@ func _draw_device_tints(grid: CasinoGrid) -> void:
 		if camera != null:
 			if camera.is_disabled():
 				continue
-			_tint_rect(_cells_to_world(grid.get_room_rect(camera.room_index)), COLOR_CAMERA,
-				TINT_ALPHA_ALERT)
+			_tint_zone(grid, camera.zone_index, COLOR_CAMERA, TINT_ALPHA_ALERT)
 			_tint_zone(grid, camera.get_pan_zone(), COLOR_CAMERA, TINT_ALPHA_ALERT)
 			if camera.get_next_pan_zone() != camera.get_pan_zone():
 				_dash_zone(grid, camera.get_next_pan_zone(), COLOR_CAMERA)
@@ -221,7 +220,7 @@ func _draw_devices(grid: CasinoGrid) -> void:
 		var pos := device.global_position
 		var camera := device as SecurityCamera
 		if camera != null:
-			var area := _cells_to_world(grid.get_room_rect(camera.room_index))
+			var area := _zone_world_rect(grid, camera.zone_index)
 			var label_pos := Vector2(area.get_center().x, area.end.y - 16.0)
 			if camera.is_disabled():
 				_draw_text(self, label_pos, tr("CAMERA: OFF"), DEVICE_LABEL_SIZE, COLOR_DEVICE_OFF, 4)
