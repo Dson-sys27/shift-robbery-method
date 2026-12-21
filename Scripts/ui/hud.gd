@@ -42,6 +42,7 @@ var _pause_button: Button = null
 # Bottom-left equipped bar
 var _equip_title_label: Label = null
 var _equip_slots_box: HBoxContainer = null
+var _perm_upgrades_box: HBoxContainer = null
 var _equip_hint_label: Label = null
 
 # Bottom-right End Turn button
@@ -295,6 +296,11 @@ func _build_ui() -> void:
 	_equip_slots_box.add_theme_constant_override("separation", 6)
 	bl_vbox.add_child(_equip_slots_box)
 
+	_perm_upgrades_box = HBoxContainer.new()
+	_perm_upgrades_box.add_theme_constant_override("separation", 4)
+	_perm_upgrades_box.visible = false
+	bl_vbox.add_child(_perm_upgrades_box)
+
 	_equip_hint_label = UiSettings.make_label("", 12, Color(0.75, 0.8, 0.86), 3)
 	bl_vbox.add_child(_equip_hint_label)
 
@@ -345,7 +351,7 @@ func _refresh_dynamic_state() -> void:
 	var round_num: int = maxi(int(GameManager.get("round_number")), 1)
 	var player := get_tree().get_first_node_in_group("player")
 	var moves_left: int = int(player.get("moves_left")) if player != null else 0
-	var max_moves: int = GameManager.MOVES_PER_TURN + (1 if GameManager.has_skill("movimiento_extra") else 0)
+	var max_moves: int = GameManager.get_moves_per_turn()
 	var player_room: int = int(player.get("current_room")) if player != null else -1
 	var is_p_turn: bool = GameManager.is_player_turn()
 	var err_count: int = RunManager.run_log.errors.size()
@@ -355,7 +361,7 @@ func _refresh_dynamic_state() -> void:
 	var route_shown: bool = has_route and bool(search.get("show_route_in_heist"))
 	var cracking_safe: bool = GameManager.is_player_cracking_safe()
 	var safe_open: bool = GameManager.is_safe_opened()
-	var inv_key := ",".join(GameManager.inventory)
+	var inv_key := ",".join(GameManager.inventory) + ";" + ",".join(GameManager.permanent_upgrades) + ";%d" % GameManager.badge_shield_charges
 	var is_boss: bool = SecuritySchedule.is_boss_day(day)
 	var high_alert: bool = RunManager.run_log.is_high_alert(day)
 
@@ -415,7 +421,7 @@ func _refresh_dynamic_state() -> void:
 			_pips_box.visible = false
 			_context_label.text = ""
 
-		var alert_limit := RunLog.high_alert_threshold(day)
+		var alert_limit := RunManager.run_log.effective_high_alert_threshold(day)
 		if high_alert:
 			_errors_label.text = tr("HIGH ALERT! %.1f/%.1f (INSTANT BUST)") % [err_weight, alert_limit]
 		else:
@@ -481,7 +487,7 @@ func _update_context_prompt(player_room: int) -> void:
 		return
 	if GameManager.active_safe != null and is_instance_valid(GameManager.active_safe) \
 			and not GameManager.active_safe.is_open and GameManager.active_safe.room_index == player_room:
-		_context_label.text = tr("[E] CRACK SAFE (2T)  ·  [F] FORCE (1T, LOUD)")
+		_context_label.text = tr("[E] CRACK SAFE (1T)  ·  [F] FORCE (1T, LOUD)") if GameManager.has_permanent_upgrade("estetoscopio_pro") else tr("[E] CRACK SAFE (2T)  ·  [F] FORCE (1T, LOUD)")
 		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
 		return
 	if _room_has_minor_treasure(player_room):
@@ -541,7 +547,8 @@ func _refresh_layer_buttons() -> void:
 func _refresh_equipped_bar() -> void:
 	if _equip_slots_box == null:
 		return
-	_equip_title_label.text = tr("EQUIPPED  ·  CLICK OR [1]-[3]")
+	var max_slots := GameManager.get_max_inventory_slots()
+	_equip_title_label.text = tr("EQUIPPED  ·  CLICK OR [1]-[%d]") % max_slots
 	for child in _equip_slots_box.get_children():
 		child.queue_free()
 
@@ -576,7 +583,7 @@ func _refresh_equipped_bar() -> void:
 	var can_use_now := GameManager.is_player_turn() and not GameManager.is_search_phase() \
 		and not GameManager.is_capture_pending() and not GameManager.is_player_cracking_safe()
 
-	for i in range(MAX_EQUIP_SLOTS):
+	for i in range(max_slots):
 		if i < entries.size():
 			var entry: Dictionary = entries[i]
 			active_names.append("[%d] %s" % [i + 1, str(entry["name"])])
@@ -634,6 +641,33 @@ func _refresh_equipped_bar() -> void:
 			empty_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			slot_card.add_child(empty_tex)
 			_equip_slots_box.add_child(slot_card)
+
+	if _perm_upgrades_box != null:
+		for child in _perm_upgrades_box.get_children():
+			child.queue_free()
+		var has_perms := not GameManager.permanent_upgrades.is_empty()
+		_perm_upgrades_box.visible = has_perms
+		if has_perms:
+			var star_lbl := UiSettings.make_label("★", 13, Color(0.78, 0.52, 1.0, 1.0), 2)
+			_perm_upgrades_box.add_child(star_lbl)
+			for upg_id in GameManager.permanent_upgrades:
+				var upg_spec := ShopCatalog.get_spec(upg_id)
+				if upg_spec.is_empty():
+					continue
+				var badge := PanelContainer.new()
+				badge.custom_minimum_size = Vector2(28, 28)
+				badge.tooltip_text = "★ %s\n%s" % [tr(str(upg_spec["name_key"])), tr(str(upg_spec["desc_key"]))]
+				badge.add_theme_stylebox_override(
+					"panel",
+					UiSettings.make_panel_style(Color(0.14, 0.08, 0.24, 0.96), Color(0.78, 0.52, 1.0, 0.9), 3, 3, 2))
+				var u_tex := TextureRect.new()
+				u_tex.texture = upg_spec["icon"] as Texture2D
+				u_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				u_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				u_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				u_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				badge.add_child(u_tex)
+				_perm_upgrades_box.add_child(badge)
 
 	if active_names.is_empty():
 		_equip_hint_label.text = tr("No gadgets — buy in Black Market")

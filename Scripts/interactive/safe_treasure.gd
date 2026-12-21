@@ -78,7 +78,12 @@ func interact() -> void:
 	start_silent_crack()
 
 
-## Option 1: Spends 2 complete player turns to open silently (SoundGetCoin2.mp3).
+## Effective reward after applying run-permanent loot upgrades (Golden Gloves, S66).
+func get_effective_reward() -> int:
+	return maxi(int(round(float(reward_value) * GameManager.get_loot_multiplier() / 25.0)) * 25, 200)
+
+
+## Option 1: Spends 2 complete player turns to open silently (or 1 turn with Master Stethoscope, S66).
 func start_silent_crack() -> void:
 	if is_open or cracking_turns_left > 0 or not GameManager.is_player_turn():
 		return
@@ -86,6 +91,18 @@ func start_silent_crack() -> void:
 		return
 	var player_node := get_tree().get_first_node_in_group("player")
 	if player_node != null and bool(player_node.get("is_moving")):
+		return
+	if GameManager.has_permanent_upgrade("estetoscopio_pro"):
+		if player_node != null:
+			player_node.set("moves_left", 0)
+			player_node.set("is_moving", true)
+		_complete_open(false)
+		await get_tree().create_timer(0.35).timeout
+		if player_node != null and is_instance_valid(player_node):
+			player_node.set("is_moving", false)
+		if not is_inside_tree() or GameManager.is_capture_pending():
+			return
+		GameManager.end_player_turn()
 		return
 	cracking_turns_left = 1
 	if player_node != null:
@@ -156,10 +173,11 @@ func _complete_open(make_noise: bool) -> void:
 	if _sprite != null:
 		_sprite.texture = TEX_SAFE_OPEN
 	_update_prompt_visibility()
-	GameManager.bounty += reward_value
+	var payout := get_effective_reward()
+	GameManager.bounty += payout
 	GameManager.show_world_floater(
 		global_position + Vector2(0, -18),
-		"+$%d" % reward_value,
+		"+$%d" % payout,
 		UiSettings.ACCENT_GOLD)
 	if make_noise:
 		GameManager.play_safe_loud_sfx()
@@ -243,8 +261,8 @@ func _build_prompt_ui() -> void:
 func _refresh_prompt_texts() -> void:
 	if _title_label == null:
 		return
-	_title_label.text = tr("VAULT SAFE  ·  EST. +$%d") % reward_value
-	_silent_btn.text = tr("[E] SILENT (2 TURNS)")
+	_title_label.text = tr("VAULT SAFE  ·  EST. +$%d") % get_effective_reward()
+	_silent_btn.text = tr("[E] SILENT (1 TURN)") if GameManager.has_permanent_upgrade("estetoscopio_pro") else tr("[E] SILENT (2 TURNS)")
 	_loud_btn.text = tr("[F] FORCE (1 TURN, LOUD!)")
 	_gadget_btn.text = tr("USE SAFE CRACKER (INSTANT & SILENT)")
 

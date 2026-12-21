@@ -66,6 +66,19 @@ func set_room(room_index: int) -> void:
 	sprite.play("idle_" + facing)
 
 
+## Snaps the player directly to the center of [param zone_index] (Warp Beacon gadget, S66).
+func set_zone(zone_index: int) -> void:
+	var grid: CasinoGrid = GameManager.grid
+	if grid == null or zone_index < 0 or zone_index >= grid.zone_count():
+		return
+	_cancel_step()
+	current_cell = grid.get_zone_center(zone_index)
+	current_room = grid.get_zone_room(zone_index)
+	global_position = grid.cell_to_world(current_cell)
+	grid.player_cell = current_cell
+	sprite.play("idle_" + facing)
+
+
 ## Kept for compatibility: snaps to the room that contains [param cell].
 func set_cell(cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid

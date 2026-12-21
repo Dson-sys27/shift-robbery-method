@@ -81,6 +81,8 @@ func _current_round() -> int:
 
 
 func _detect(error_id: StringName, weight: float) -> void:
+	if GameManager.try_consume_badge_shield(global_position):
+		return
 	RunManager.run_log.add_error(error_id, weight)
 	print("[Security] %s detected the player (%s)." % [name, error_id])
 	player_spotted.emit(self, error_id, weight)

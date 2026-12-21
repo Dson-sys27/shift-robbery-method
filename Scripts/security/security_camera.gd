@@ -76,7 +76,8 @@ func _look() -> void:
 		return
 	var in_view := is_watching(_player_zone)
 	if in_view and not _player_in_view:
-		GameManager.play_camera_alert_sfx()
+		if not GameManager.has_badge_shield():
+			GameManager.play_camera_alert_sfx()
 		_detect(ERROR_ID, ERROR_WEIGHT)
 	_player_in_view = in_view
 

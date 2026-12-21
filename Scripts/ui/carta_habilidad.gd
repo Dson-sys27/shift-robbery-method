@@ -74,10 +74,18 @@ func configurar(datos: HabilidadData, dinero_jugador: int) -> void:
 	else:
 		icono.visible = false
 		if _custom_backdrop != null:
+			var is_perm := ShopCatalog.is_permanent(datos.id)
+			_custom_backdrop.add_theme_stylebox_override(
+				"panel",
+				UiSettings.make_panel_style(
+					Color(0.13, 0.08, 0.21, 0.96) if is_perm else Color(0.08, 0.11, 0.16, 0.96),
+					Color(0.78, 0.52, 1.0, 1.0) if is_perm else UiSettings.ACCENT_GOLD,
+					12, 12, 5))
 			_custom_backdrop.visible = true
 			_custom_icon.visible = true
 			_custom_icon.texture = datos.icono
-	nombre.text = datos.nombre
+	var prefix := "★ " if ShopCatalog.is_permanent(datos.id) else ""
+	nombre.text = prefix + datos.nombre
 	descripcion.text = datos.descripcion
 	precio.text = "$%d" % datos.precio
 	disabled = dinero_jugador < datos.precio

@@ -286,9 +286,9 @@ func get_route_step_count() -> int:
 	return maxi(planned_route.size() - 1, 0)
 
 
-## Effective zone steps per player turn (including active Invest perks).
+## Effective zone steps per player turn (including active Invest perks & Runner Shoes).
 func get_moves_per_turn() -> int:
-	return GameManager.MOVES_PER_TURN + (1 if GameManager.has_skill("movimiento_extra") else 0)
+	return GameManager.get_moves_per_turn()
 
 
 ## Estimated number of player turns needed to walk the plotted route.
@@ -1141,6 +1141,10 @@ func _refresh_ui() -> void:
 		var spec := ShopCatalog.get_spec(item_id)
 		if not spec.is_empty():
 			perks.append(tr(str(spec["name_key"])))
+	for upg_id in GameManager.permanent_upgrades:
+		var upg_spec := ShopCatalog.get_spec(upg_id)
+		if not upg_spec.is_empty():
+			perks.append("★ " + tr(str(upg_spec["name_key"])))
 	if GameManager.has_skill("movimiento_extra"):
 		perks.append(tr("+1 MOVE"))
 	if GameManager.has_skill("paso_silencioso"):

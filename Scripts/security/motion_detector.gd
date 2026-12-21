@@ -86,7 +86,8 @@ func _on_disabled_changed() -> void:
 
 func _on_player_moved(from_zone: int, to_zone: int) -> void:
 	if crosses_doorway(from_zone, to_zone) and is_active():
-		GameManager.play_camera_alert_sfx()
+		if not GameManager.has_badge_shield():
+			GameManager.play_camera_alert_sfx()
 		_detect(ERROR_ID, ERROR_WEIGHT)
 
 

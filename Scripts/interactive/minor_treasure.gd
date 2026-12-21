@@ -43,12 +43,13 @@ func collect(spend_move: bool = true) -> int:
 	if grid != null and registered_cell != Vector2i(-1, -1):
 		grid.set_prop(registered_cell, false)
 		registered_cell = Vector2i(-1, -1)
-	GameManager.bounty += reward_value
+	var payout := maxi(int(round(float(reward_value) * GameManager.get_loot_multiplier() / 10.0)) * 10, 50)
+	GameManager.bounty += payout
 	GameManager.play_coins_sfx()
-	GameManager.show_world_floater(global_position + Vector2(0, -14), "+$%d" % reward_value, Color(1.0, 0.86, 0.28))
+	GameManager.show_world_floater(global_position + Vector2(0, -14), "+$%d" % payout, Color(1.0, 0.86, 0.28))
 	if spend_move:
 		var player_node := get_tree().get_first_node_in_group("player")
 		if player_node != null and player_node.has_method("consume_move"):
 			player_node.call("consume_move")
 	queue_free()
-	return reward_value
+	return payout

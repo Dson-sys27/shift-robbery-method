@@ -210,6 +210,9 @@ func check_player() -> void:
 			_set_target_zone(player_zone)
 		return
 	if sight > _logged_sight:
+		if GameManager.try_consume_badge_shield(global_position):
+			_logged_sight = sight
+			return
 		_logged_sight = sight
 		_register_sighting(sight)
 	# A glimpse from the next zone does not start a chase, so a guard can never
@@ -319,15 +322,16 @@ func _on_alert_emitted(cell: Vector2i) -> void:
 		hear_alert(grid.zone_at_cell(cell))
 
 
-## Sends this guard to [param zone_index] if the alert is close enough (S42).
+## Sends this guard to [param zone_index] if the alert is close enough (S42, S66).
 ## TODO: noise rules are not confirmed (P79 / S42).
 func hear_alert(zone_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if state == AIState.CHASE or is_stunned() or grid == null or zone_index < 0:
 		return
+	var effective_radius := maxi(hearing_radius_zones - (1 if GameManager.has_permanent_upgrade("botas_sigilo") else 0), 1)
 	if zone_index != current_zone:
 		var steps := grid.find_zone_path(current_zone, zone_index).size()
-		if steps == 0 or steps > hearing_radius_zones:
+		if steps == 0 or steps > effective_radius:
 			return
 	investigate(zone_index)
 

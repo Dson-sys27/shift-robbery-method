@@ -353,6 +353,14 @@ func _draw_screen() -> void:
 		_screen.draw_rect(pill_rect, Color(0.04, 0.10, 0.15, 0.86))
 		_screen.draw_rect(pill_rect, COLOR_STUNNED, false, 1.5)
 		_draw_text(_screen, Vector2(size.x * 0.5, 134), smoke_txt, FLOATER_SIZE, COLOR_STUNNED, 4)
+	if GameManager.has_badge_shield() and not GameManager.is_search_phase() and not GameManager.is_capture_pending():
+		var shield_y := 152.0 if GameManager.is_smoke_active() else 118.0
+		var shield_txt := tr("FAKE BADGE SHIELD x%d") % GameManager.badge_shield_charges
+		var bw := FONT.get_string_size(shield_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FLOATER_SIZE).x
+		var b_rect := Rect2(size.x * 0.5 - bw * 0.5 - 14.0, shield_y, bw + 28.0, 28.0)
+		_screen.draw_rect(b_rect, Color(0.14, 0.11, 0.04, 0.88))
+		_screen.draw_rect(b_rect, COLOR_INVESTIGATE, false, 1.5)
+		_draw_text(_screen, Vector2(size.x * 0.5, shield_y + 16.0), shield_txt, FLOATER_SIZE, COLOR_INVESTIGATE, 4)
 	# Provisional turn & error text moved to the real Heist HUD when present (WORK_SPLIT S31/S37).
 	if get_tree().get_first_node_in_group("heist_hud") == null:
 		_draw_turn_label(size)
@@ -374,7 +382,7 @@ func _draw_turn_label(size: Vector2) -> void:
 	if GameManager.is_player_turn():
 		var player := get_tree().get_first_node_in_group("player")
 		var moves_left := int(player.get("moves_left")) if player != null else 0
-		text = tr("YOUR TURN  -  MOVES %d/%d") % [moves_left, GameManager.MOVES_PER_TURN]
+		text = tr("YOUR TURN  -  MOVES %d/%d") % [moves_left, GameManager.get_moves_per_turn()]
 		color = Color(0.55, 1.0, 0.6)
 	elif not GameManager.is_capture_pending() and GameManager.grid != null:
 		text = tr("GUARDS' TURN")
@@ -388,7 +396,7 @@ func _draw_reinforcement_notice(size: Vector2) -> void:
 	if GameManager.is_search_phase() or GameManager.round_number < 1 \
 			or GameManager.is_capture_pending():
 		return
-	var rounds := SecuritySchedule.rounds_until_reinforcement(GameManager.round_number, GameManager.get_current_day())
+	var rounds := GameManager.rounds_until_reinforcement()
 	if rounds > REINFORCEMENT_NOTICE:
 		return
 	var text := tr("REINFORCEMENT AT THE ENTRANCE!")

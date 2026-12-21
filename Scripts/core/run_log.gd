@@ -7,6 +7,10 @@ extends Resource
 @export var errors: Array[Dictionary] = []
 ## Total value of the loot taken during the heist.
 @export var stolen_value := 0
+## Bonus added to the High-Alert instant-bust threshold (Ghost Alias upgrade, S66).
+@export var alert_threshold_bonus: float = 0.0
+## Multiplier applied to security error loot penalties (0.5 with Ghost Alias, S66).
+@export var penalty_multiplier: float = 1.0
 
 const PENALTY_PER_WEIGHT: float = 0.05  # 5% loot penalty per 1.0 error weight (S63)
 const MAX_PENALTY_RATIO: float = 0.35   # Hard cap at 35% so escaping always pays out
@@ -22,9 +26,14 @@ static func high_alert_threshold(day: int) -> float:
 	return 3.0
 
 
-## Whether accumulated errors have pushed security into High Alert for [param day] (S64).
+## Effective High-Alert threshold for this heist including run-permanent bonuses (S66).
+func effective_high_alert_threshold(day: int = 1) -> float:
+	return high_alert_threshold(day) + alert_threshold_bonus
+
+
+## Whether accumulated errors have pushed security into High Alert for [param day] (S64, S66).
 func is_high_alert(day: int = 1) -> bool:
-	return total_error_weight() >= high_alert_threshold(day)
+	return total_error_weight() >= effective_high_alert_threshold(day)
 
 
 func add_error(id: StringName, weight: float) -> void:
@@ -42,9 +51,9 @@ func total_error_weight() -> float:
 	return total
 
 
-## Percentage ratio (0.0..MAX_PENALTY_RATIO) deducted from heist loot due to errors (S63).
+## Percentage ratio (0.0..MAX_PENALTY_RATIO) deducted from heist loot due to errors (S63, S66).
 func error_penalty_ratio() -> float:
-	return minf(total_error_weight() * PENALTY_PER_WEIGHT, MAX_PENALTY_RATIO)
+	return minf(total_error_weight() * PENALTY_PER_WEIGHT * penalty_multiplier, MAX_PENALTY_RATIO * penalty_multiplier)
 
 
 ## Rounded integer percentage (0..35) shown on result screens.

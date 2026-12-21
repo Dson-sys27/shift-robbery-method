@@ -71,6 +71,11 @@ const POT_ROOM_MIN_DAY_EXCLUSIVE: int = 2
 const POT_ROOM_MAX_PER_LEVEL: int = 4
 const DECOR_ROOM_CHANCE: float = 0.78
 const MAX_INVENTORY_SLOTS: int = 3
+const EXTRA_SLOT_UPGRADE_BONUS: int = 1
+const GOLDEN_GLOVES_MULTIPLIER: float = 1.25
+const FLASHBANG_RADIUS: int = 3
+const RADIO_JAMMER_DELAY: int = 4
+const WARP_BEACON_MAX_STEPS: int = 3
 const LOUD_SAFE_ALERT_RADIUS: int = 4
 ## Seconds the capture is shown before the Game Over screen (S31).
 const CAPTURE_PAUSE: float = 1.5
@@ -109,10 +114,17 @@ var _outcome_sfx: AudioStreamPlayer = null
 var _lose_sfx_played: bool = false
 var _alert_players: Array[AudioStreamPlayer] = []
 var _alert_timers: Array[float] = []
-## Active heist gadgets carried by the player (up to MAX_INVENTORY_SLOTS, S58).
+## Active heist gadgets carried by the player (up to get_max_inventory_slots(), S58, S66).
 var inventory: Array[String] = []
+## Run-permanent passive upgrades owned for all remaining days of the current run (S66).
+## TODO: run-permanent passive upgrades are not confirmed in GDD (P39, P88, P90 / S66).
+var permanent_upgrades: Array[String] = []
 ## Remaining rounds of Smoke Bomb cover (S58).
 var smoke_rounds_left: int = 0
+## Remaining Fake Badge charges that cancel the next security detection/error (S66).
+var badge_shield_charges: int = 0
+## Round number on which the next guard reinforcement wave enters (supports Radio Jammer delay, S66).
+var _next_reinforcement_round: int = -1
 ## Reference to today's single major SafeVault and treasure room indices (S56, S57).
 var active_safe: SafeTreasure = null
 var safe_room_index: int = -1
@@ -225,7 +237,7 @@ func _input(event: InputEvent) -> void:
 			return
 		_interact_with_room_prop()
 		return
-	# Number keys [1]..[3] trigger equipped heist gadgets during the player's turn.
+	# Number keys [1]..[4] trigger equipped heist gadgets during the player's turn.
 	if is_player_turn() and not is_search_phase() and not is_player_cracking_safe():
 		if not _is_shop_open() and not _is_heist_result_open():
 			if key_event.keycode in [KEY_1, KEY_KP_1]:
@@ -234,6 +246,8 @@ func _input(event: InputEvent) -> void:
 				use_inventory_slot(1)
 			elif key_event.keycode in [KEY_3, KEY_KP_3]:
 				use_inventory_slot(2)
+			elif key_event.keycode in [KEY_4, KEY_KP_4]:
+				use_inventory_slot(3)
 
 
 func check_if_loaded() -> void:
@@ -267,16 +281,27 @@ func initialize_for_day(day: int) -> void:
 	_lose_sfx_played = false
 	round_number = 0
 	smoke_rounds_left = 0
+	badge_shield_charges = 0
+	_next_reinforcement_round = SecuritySchedule.first_reinforcement_round(day)
 	_stop_heist_music()
 	_stop_outcome_sfx()
 	_stop_clipped_sfx()
 	RunManager.run_log = RunLog.new()
-	# A new run starts on day 1: reset the streak total and carried items (S32, S58).
+	# A new run starts on day 1: reset the streak total, carried gadgets and run upgrades (S32, S58, S66).
 	if day <= 1:
 		total_bounty = 0
+		var cleared_loadout := false
 		if not inventory.is_empty():
 			inventory.clear()
+			cleared_loadout = true
+		if not permanent_upgrades.is_empty():
+			permanent_upgrades.clear()
+			cleared_loadout = true
+		if cleared_loadout:
 			inventory_changed.emit()
+	if has_permanent_upgrade("identidad_falsa"):
+		RunManager.run_log.alert_threshold_bonus = 1.0
+		RunManager.run_log.penalty_multiplier = 0.5
 	# Bought perks last one day only: promote Invest purchases, then drop the old ones.
 	_active_skills = _pending_skills.duplicate()
 	_pending_skills.clear()
@@ -429,10 +454,89 @@ func alert_guards_loud(zone_index: int) -> void:
 		closest_guard.investigate(zone_index)
 
 
-# --- Heist Inventory & Active Gadgets (S58) ---
+# --- Heist Inventory, Active Gadgets & Permanent Upgrades (S58, S66) ---
+
+## Current consumable gadget slot capacity (3 base, 4 with Utility Belt upgrade).
+func get_max_inventory_slots() -> int:
+	return MAX_INVENTORY_SLOTS + (EXTRA_SLOT_UPGRADE_BONUS if has_permanent_upgrade("cinturon_tactico") else 0)
+
+
+## Effective room steps per player turn (base 3 + legacy perk + Runner Shoes permanent upgrade).
+func get_moves_per_turn() -> int:
+	var bonus := 0
+	if has_skill("movimiento_extra"):
+		bonus += 1
+	if has_permanent_upgrade("zapatillas_fuga"):
+		bonus += 1
+	return MOVES_PER_TURN + bonus
+
+
+## Loot value multiplier applied to Vault Safes and Minor Gold Pallets (Golden Gloves upgrade).
+func get_loot_multiplier() -> float:
+	return GOLDEN_GLOVES_MULTIPLIER if has_permanent_upgrade("guantes_oro") else 1.0
+
+
+## True when the Black Market VIP permanent discount (-20%) is owned.
+func has_vip_discount() -> bool:
+	return has_permanent_upgrade("tarjeta_vip")
+
+
+## True when run-permanent upgrade [param upgrade_id] is owned.
+func has_permanent_upgrade(upgrade_id: String) -> bool:
+	return permanent_upgrades.has(upgrade_id)
+
+
+## Grants a run-permanent upgrade once for the rest of the current run (S66).
+func add_permanent_upgrade(upgrade_id: String) -> bool:
+	if upgrade_id.is_empty() or permanent_upgrades.has(upgrade_id):
+		return false
+	permanent_upgrades.append(upgrade_id)
+	inventory_changed.emit()
+	return true
+
+
+## True when [param item_id] (active gadget or permanent upgrade) can currently be purchased.
+func can_buy_shop_item(item_id: String) -> bool:
+	if item_id.is_empty():
+		return false
+	if ShopCatalog.is_permanent(item_id):
+		return not has_permanent_upgrade(item_id)
+	return can_add_inventory_item(item_id)
+
+
+## Adds either a permanent upgrade or an active gadget to the player's loadout.
+func acquire_shop_item(item_id: String) -> bool:
+	if ShopCatalog.is_permanent(item_id):
+		return add_permanent_upgrade(item_id)
+	return add_inventory_item(item_id)
+
+
+## True while at least one Fake Badge stealth shield charge is ready (S66).
+func has_badge_shield() -> bool:
+	return badge_shield_charges > 0
+
+
+## Consumes one Fake Badge charge to block a security detection/error completely (S66).
+func try_consume_badge_shield(world_pos: Vector2) -> bool:
+	if badge_shield_charges <= 0:
+		return false
+	badge_shield_charges -= 1
+	_play_full_sfx(SOUND_GADGET_USE)
+	show_world_floater(world_pos + Vector2(0, -22), tr("FAKE BADGE BLOCKED!"), UiSettings.ACCENT_GOLD)
+	inventory_changed.emit()
+	turn_changed.emit(turn_phase)
+	return true
+
+
+## Rounds left until the next guard reinforcement wave (0 = arrives this round).
+func rounds_until_reinforcement() -> int:
+	if _next_reinforcement_round < 0:
+		return SecuritySchedule.rounds_until_reinforcement(round_number, get_current_day())
+	return maxi(_next_reinforcement_round - round_number, 0)
+
 
 func can_add_inventory_item(item_id: String = "") -> bool:
-	if inventory.size() >= MAX_INVENTORY_SLOTS:
+	if inventory.size() >= get_max_inventory_slots():
 		return false
 	if item_id != "" and inventory.has(item_id):
 		return false
@@ -662,6 +766,69 @@ func _execute_gadget(item_id: String) -> bool:
 			show_world_floater(floater_pos, tr("TRACES CLEANED!"), UiSettings.ACCENT_GREEN)
 			return true
 
+		"granada_cegadora":
+			var stunned := 0
+			for node in get_tree().get_nodes_in_group("npc"):
+				var guard := node as StalkerNpc
+				if guard == null or not is_instance_valid(guard) or guard.is_stunned() or guard.current_zone < 0:
+					continue
+				var steps := 0 if guard.current_zone == p_zone else grid.find_zone_path(p_zone, guard.current_zone).size()
+				if guard.current_zone != p_zone and steps == 0:
+					continue
+				if steps <= FLASHBANG_RADIUS:
+					guard.stun_for_rounds(1)
+					show_world_floater(guard.global_position + Vector2(0, -24), tr("FLASHED!"), UiSettings.ACCENT_CYAN)
+					stunned += 1
+			if stunned == 0:
+				show_world_floater(floater_pos, tr("NO GUARD WITHIN 3 STEPS"), UiSettings.ACCENT_RED)
+				return false
+			show_world_floater(floater_pos, tr("FLASHBANG! %d STUNNED") % stunned, UiSettings.ACCENT_CYAN)
+			return true
+
+		"placa_falsa":
+			badge_shield_charges += 1
+			show_world_floater(floater_pos, tr("STEALTH SHIELD ACTIVE!"), UiSettings.ACCENT_GOLD)
+			return true
+
+		"inhibidor_radio":
+			if _next_reinforcement_round < 0:
+				_next_reinforcement_round = SecuritySchedule.first_reinforcement_round(get_current_day())
+			_next_reinforcement_round += RADIO_JAMMER_DELAY
+			show_world_floater(floater_pos, tr("REINFORCEMENTS +%dR!") % RADIO_JAMMER_DELAY, UiSettings.ACCENT_CYAN)
+			return true
+
+		"baliza_escape":
+			if not is_safe_opened():
+				show_world_floater(floater_pos, tr("CRACK THE SAFE FIRST!"), UiSettings.ACCENT_RED)
+				return false
+			if p_room == grid.exit_room:
+				show_world_floater(floater_pos, tr("ALREADY AT EXIT!"), UiSettings.ACCENT_RED)
+				return false
+			var path := grid.find_zone_path(p_zone, grid.exit_zone)
+			if path.is_empty():
+				return false
+			var guard_zones: Dictionary = {}
+			for node in get_tree().get_nodes_in_group("npc"):
+				var guard := node as StalkerNpc
+				if guard != null and is_instance_valid(guard) and not guard.is_stunned() and guard.current_zone >= 0:
+					guard_zones[guard.current_zone] = true
+			var max_idx := mini(WARP_BEACON_MAX_STEPS, path.size()) - 1
+			var target_zone := -1
+			for idx in range(max_idx, -1, -1):
+				var candidate: int = path[idx]
+				if not guard_zones.has(candidate):
+					target_zone = candidate
+					break
+			if target_zone < 0:
+				target_zone = path[max_idx]
+			if player_node.has_method("set_zone"):
+				player_node.call("set_zone", target_zone)
+			else:
+				player_node.call("set_room", grid.get_zone_room(target_zone))
+			notify_player_moved()
+			show_world_floater(player_node.global_position + Vector2(0, -20), tr("WARPED TOWARD EXIT!"), UiSettings.ACCENT_CYAN)
+			return true
+
 	return false
 
 
@@ -718,7 +885,7 @@ func start_player_turn() -> void:
 	var player_node := get_tree().get_first_node_in_group("player")
 	var continuing_safe := is_player_cracking_safe()
 	if player_node != null and player_node.has_method("begin_turn"):
-		var moves := 0 if continuing_safe else (MOVES_PER_TURN + (1 if has_skill("movimiento_extra") else 0))
+		var moves := 0 if continuing_safe else get_moves_per_turn()
 		player_node.call("begin_turn", moves)
 	for device in spawned_devices:
 		device.notify_round_started()
@@ -1047,12 +1214,12 @@ func _open_shop() -> void:
 	shop.call("abrir", total_bounty)
 
 
-## Spends the run's accumulated money and adds the gadget to the heist inventory (S32, S58).
+## Spends the run's accumulated money and adds the gadget/upgrade to the loadout (S32, S58, S66).
 func _on_skill_bought(habilidad: HabilidadData) -> void:
 	if habilidad == null or habilidad.precio > total_bounty:
 		return
 	if not ShopCatalog.get_spec(habilidad.id).is_empty():
-		if not add_inventory_item(habilidad.id):
+		if not acquire_shop_item(habilidad.id):
 			return
 		total_bounty -= habilidad.precio
 	else:
@@ -1416,11 +1583,14 @@ func _spawn_guard(zone_index: int, guard_seed: int) -> StalkerNpc:
 
 
 ## Long heists get harder: a new guard walks in through the entrance and heads to
-## the zone where the player is at that moment (S46).
+## the zone where the player is at that moment (S46, S66).
 func _spawn_reinforcement_if_due() -> void:
 	var day := get_current_day()
-	if SecuritySchedule.rounds_until_reinforcement(round_number, day) > 0:
+	if _next_reinforcement_round < 0:
+		_next_reinforcement_round = SecuritySchedule.first_reinforcement_round(day)
+	if round_number < _next_reinforcement_round:
 		return
+	_next_reinforcement_round = round_number + SecuritySchedule.reinforcement_interval(day)
 	var batch := SecuritySchedule.reinforcement_batch_size(day)
 	var target_zone := grid.zone_at_cell(grid.player_cell)
 	for i in range(batch):

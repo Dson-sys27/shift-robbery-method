@@ -50,28 +50,42 @@ func _ready() -> void:
 	_on_bounty_changed(GameManager.total_bounty)
 
 
-## Opens a new shop visit: builds 3 random offers from the 10-item ShopCatalog.
+## Opens a new shop visit: builds 3 random offers (2 active gadgets + 1 permanent upgrade).
 func abrir(dinero_actual: int) -> void:
 	_pool_visita.clear()
-	for item in ShopCatalog.get_all_habilidades():
-		if not GameManager.has_inventory_item(item.id):
+	var offers := ShopCatalog.pick_shop_offers(
+		2,
+		1,
+		GameManager.inventory,
+		GameManager.permanent_upgrades,
+		0,
+		GameManager.has_vip_discount())
+	for offer in offers:
+		var item := offer["data"] as HabilidadData
+		if item != null:
 			_pool_visita.append(item)
-	_pool_visita.shuffle()
 	_hide_other_ui()
 	visible = true
 	refrescar_tienda(dinero_actual)
 
 
-## Fills the three cards from the current visit's shuffled pool.
+## Fills the three cards from the current visit's pool.
 func refrescar_tienda(dinero_actual: int) -> void:
 	_dinero_actual = dinero_actual
 	dinero_label.text = "BOUNTY: $%d" % dinero_actual
-	var bag_full := GameManager.inventory.size() >= GameManager.MAX_INVENTORY_SLOTS
+	var bag_full := GameManager.inventory.size() >= GameManager.get_max_inventory_slots()
+	var has_vip := GameManager.has_vip_discount()
 	for i in range(cartas.size()):
 		var carta := cartas[i]
 		if i < _pool_visita.size():
-			var effective_funds := 0 if bag_full else dinero_actual
-			carta.configurar(_pool_visita[i], effective_funds)
+			var item := _pool_visita[i]
+			var spec := ShopCatalog.get_spec(item.id)
+			if not spec.is_empty():
+				item.precio = ShopCatalog.get_effective_price(spec, has_vip)
+			var is_perm := ShopCatalog.is_permanent(item.id)
+			var blocked := (not is_perm and bag_full) or not GameManager.can_buy_shop_item(item.id)
+			var effective_funds := 0 if blocked else dinero_actual
+			carta.configurar(item, effective_funds)
 			carta.visible = true
 		else:
 			carta.configurar(null, dinero_actual)

@@ -41,6 +41,8 @@ func setup(index: int, rng: RandomNumberGenerator) -> void:
 func _on_player_moved(from_zone: int, to_zone: int) -> void:
 	if is_broken or from_zone == to_zone or to_zone < 0:
 		return
+	if GameManager.has_permanent_upgrade("botas_sigilo"):
+		return
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
