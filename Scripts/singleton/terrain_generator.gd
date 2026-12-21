@@ -46,7 +46,7 @@ func draw_terrain() -> void:
 	casino_layer.clear()
 	RenderingServer.set_default_clear_color(HORIZON_COLOR)
 
-	# Movement guides are logical slot centres only; never paint them as tiles (S41).
+	# Movement guides are logical slot centres only; never paint them as tiles (S49).
 	for cell in grid.get_all_cells():
 		if grid.is_walkable(cell):
 			_paint(casino_layer, "floor", cell)

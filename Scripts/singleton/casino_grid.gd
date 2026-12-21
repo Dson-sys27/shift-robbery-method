@@ -50,12 +50,18 @@ var _board_origin := Vector2i.ZERO
 var _room_slot_groups: Array = []
 ## Slot -> room index lookup.
 var _slot_to_room: Dictionary = {}
-## Movement guide cell (slot centre) for every occupied slot (S41).
+## Movement guide cell (slot centre) for every occupied slot (S49).
 var _slot_guides: Dictionary = {}
 ## Reverse lookup from guide cell to board slot.
 var _guide_to_slot: Dictionary = {}
 ## Slots joined by a carved corridor, stored in both directions.
 var _slot_links: Dictionary = {}
+## Zone data, one entry per occupied slot (S50).
+var _zone_slots: Array[Vector2i] = []
+var _zone_rects: Array[Rect2i] = []
+var _zone_neighbors: Array = []
+var entrance_zone := 0
+var exit_zone := 0
 
 
 ## Builds a new square board holding [param room_budget] rooms.
@@ -70,6 +76,7 @@ func generate(seed_value: int, room_budget: int) -> void:
 	_place_rooms(chosen)
 	_connect_rooms(rng)
 	_set_endpoints()
+	_build_zones()
 
 
 ## Clears the grid and computes a square map for a [param board_side] slots board.
@@ -99,6 +106,11 @@ func _reset(board_side: int) -> void:
 	_slot_guides.clear()
 	_guide_to_slot.clear()
 	_slot_links.clear()
+	_zone_slots.clear()
+	_zone_rects.clear()
+	_zone_neighbors.clear()
+	entrance_zone = 0
+	exit_zone = 0
 
 
 ## Picks [param target] connected board slots so every room can reach the rest.
@@ -191,8 +203,8 @@ func _carve_room_shape(origin: Vector2i, shape: Vector2i, slots_in_room: Array[V
 	_room_slots.append(origin) # representative slot (kept for endpoint scoring)
 	_room_slot_groups.append(slots_in_room)
 	_room_neighbors.append([])
-	# One movement guide per occupied slot, including merged rooms (S41).
-	# TODO: S41 - guides are logical slot centres only; never paint them as tiles.
+	# One movement guide per occupied slot, including merged rooms (S49).
+	# TODO: S49 - guides are logical slot centres only; never paint them as tiles.
 	var room_index := _room_rects.size() - 1
 	for slot in slots_in_room:
 		_slot_to_room[slot] = room_index
@@ -244,24 +256,7 @@ func get_room_guide(room_index: int) -> Vector2i:
 	return get_slot_guide(_room_slots[room_index])
 
 
-## Guide cell of [param room_index] closest to [param from_cell].
-func get_room_guide_near(room_index: int, from_cell: Vector2i) -> Vector2i:
-	if room_index < 0 or room_index >= _room_slot_groups.size():
-		return Vector2i(-1, -1)
-	var best := Vector2i(-1, -1)
-	var best_distance := INF
-	for slot in _room_slot_groups[room_index]:
-		var guide := get_slot_guide(slot)
-		if guide == Vector2i(-1, -1):
-			continue
-		var distance := _manhattan(guide, from_cell)
-		if distance < best_distance:
-			best_distance = distance
-			best = guide
-	return best
-
-
-## Every movement guide, one per occupied slot (S41).
+## Every movement guide, one per occupied slot (S49).
 func get_guides() -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for guide in _slot_guides.values():
@@ -275,7 +270,7 @@ func is_guide(cell: Vector2i) -> bool:
 
 
 ## Adjacent guide cell in [param direction], or (-1,-1) when blocked.
-## Guides linked inside a merged room and across carved corridors are connected (S41).
+## Guides linked inside a merged room and across carved corridors are connected (S49).
 func get_next_guide(cell: Vector2i, direction: Vector2i) -> Vector2i:
 	var slot: Vector2i = _guide_to_slot.get(cell, Vector2i(-1, -1))
 	if slot == Vector2i(-1, -1):
@@ -289,41 +284,121 @@ func get_next_guide(cell: Vector2i, direction: Vector2i) -> Vector2i:
 	return _slot_guides[next_slot]
 
 
-## Guide cells from [param from] to [param to], excluding the start and
-## including the goal. Empty when unreachable.
-func find_guide_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
-	var path: Array[Vector2i] = []
-	if not _guide_to_slot.has(from) or not _guide_to_slot.has(to) or from == to:
+# --- Zones: the unit of movement, sight, noise and capture (S50) ---
+# A zone is the stretch of a room around one movement guide. A 1x1 room is a
+# single zone and a merged room has one zone per slot.
+
+func zone_count() -> int:
+	return _zone_slots.size()
+
+
+## Zone that contains [param cell], or -1 outside of every room.
+func zone_at_cell(cell: Vector2i) -> int:
+	for i in range(_zone_rects.size()):
+		if _zone_rects[i].has_point(cell):
+			return i
+	return -1
+
+
+func zone_at_world(pos: Vector2) -> int:
+	return zone_at_cell(world_to_cell(pos))
+
+
+## Movement guide of zone [param index]: where actors stand.
+func get_zone_center(index: int) -> Vector2i:
+	if index < 0 or index >= _zone_slots.size():
+		return Vector2i(-1, -1)
+	return get_slot_guide(_zone_slots[index])
+
+
+func get_zone_rect(index: int) -> Rect2i:
+	if index < 0 or index >= _zone_rects.size():
+		return Rect2i()
+	return _zone_rects[index]
+
+
+func get_zone_cells(index: int) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var rect := get_zone_rect(index)
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			result.append(Vector2i(x, y))
+	return result
+
+
+## Room that zone [param index] belongs to.
+func get_zone_room(index: int) -> int:
+	if index < 0 or index >= _zone_slots.size():
+		return -1
+	return int(_slot_to_room[_zone_slots[index]])
+
+
+## Every zone of room [param room_index].
+func get_room_zones(room_index: int) -> Array[int]:
+	var result: Array[int] = []
+	for i in range(zone_count()):
+		if get_zone_room(i) == room_index:
+			result.append(i)
+	return result
+
+
+## True when zone [param index] is part of the entrance or the exit room.
+func is_endpoint_zone(index: int) -> bool:
+	return get_zone_room(index) in [entrance_room, exit_room]
+
+
+## Zones one step away: next to it in the same room or through a corridor.
+func get_zone_neighbors(index: int) -> Array[int]:
+	var result: Array[int] = []
+	if index >= 0 and index < _zone_neighbors.size():
+		result.assign(_zone_neighbors[index])
+	return result
+
+
+func is_zone_connected(a: int, b: int) -> bool:
+	return get_zone_neighbors(a).has(b)
+
+
+## Zones to walk through from [param from_zone] to [param to_zone], excluding the
+## start and including the goal. Empty when unreachable.
+func find_zone_path(from_zone: int, to_zone: int) -> Array[int]:
+	var path: Array[int] = []
+	if from_zone < 0 or to_zone < 0 or from_zone == to_zone:
 		return path
-	var came_from: Dictionary = {}
-	var visited: Dictionary = {from: true}
-	var queue: Array[Vector2i] = [from]
-	var head := 0
-	while head < queue.size():
-		var current: Vector2i = queue[head]
-		head += 1
-		if current == to:
-			var node := current
-			while node != from:
-				path.push_front(node)
-				node = came_from[node]
+	var came_from: Dictionary = {from_zone: from_zone}
+	var queue: Array[int] = [from_zone]
+	while not queue.is_empty():
+		var current: int = queue.pop_front()
+		if current == to_zone:
+			while current != from_zone:
+				path.push_front(current)
+				current = int(came_from[current])
 			return path
-		var slot: Vector2i = _guide_to_slot[current]
-		var room := int(_slot_to_room.get(slot, -1))
-		for offset in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]:
-			var next_slot: Vector2i = slot + offset
-			if not _slot_guides.has(next_slot):
-				continue
-			var same_room: bool = int(_slot_to_room.get(next_slot, -1)) == room
-			if not same_room and not _slot_links.get(slot, []).has(next_slot):
-				continue
-			var next_cell: Vector2i = _slot_guides[next_slot]
-			if visited.has(next_cell):
-				continue
-			visited[next_cell] = true
-			came_from[next_cell] = current
-			queue.append(next_cell)
+		for neighbor in get_zone_neighbors(current):
+			if not came_from.has(neighbor):
+				came_from[neighbor] = current
+				queue.append(neighbor)
 	return path
+
+
+## Builds the zones once the rooms and corridors exist.
+func _build_zones() -> void:
+	var slot_to_zone: Dictionary = {}
+	for slot: Vector2i in _slot_guides:
+		slot_to_zone[slot] = _zone_slots.size()
+		_zone_slots.append(slot)
+		# One board slot around the guide, clipped to the room interior.
+		var area := Rect2i(_slot_guides[slot] - Vector2i.ONE * (SLOT_PITCH / 2),
+			Vector2i.ONE * SLOT_PITCH)
+		_zone_rects.append(area.intersection(_room_rects[int(_slot_to_room[slot])]))
+	for slot in _zone_slots:
+		var neighbors: Array[int] = []
+		for direction: Vector2i in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]:
+			if get_next_guide(_slot_guides[slot], direction) != Vector2i(-1, -1):
+				neighbors.append(int(slot_to_zone[slot + direction]))
+		_zone_neighbors.append(neighbors)
+	entrance_zone = zone_at_cell(entrance)
+	exit_zone = zone_at_cell(exit)
 
 
 func room_count() -> int:
@@ -340,16 +415,6 @@ func get_room_rect(index: int) -> Rect2i:
 	if index < 0 or index >= _room_rects.size():
 		return Rect2i()
 	return _room_rects[index]
-
-
-## Every cell of the interior of room [param index].
-func get_room_cells(index: int) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
-	var rect := get_room_rect(index)
-	for y in range(rect.position.y, rect.end.y):
-		for x in range(rect.position.x, rect.end.x):
-			result.append(Vector2i(x, y))
-	return result
 
 
 ## Index of the room whose interior contains [param cell], or -1.

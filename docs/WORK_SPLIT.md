@@ -134,6 +134,7 @@ Cuando tu trabajo necesite un cambio en otro bloque, añade una fila aquí en ve
 | David | Bloque 2/4 | Generación de tablero inspirada en el ejemplo de `Scenes/scenario/casino.tscn`: salas fusionadas 2x1/1x2/3x1/1x3 y gramática de muros de pasillos, presupuesto +10% y esquinas superiores de pasillos corregidas (S40). Movimiento por guías de slot para jugador y NPC, sin pintar las guías (S49). Pendiente de revisión visual F6/F1 y de confirmar las formas exactas de las salas | Enviado (rama `board-layout-tests`) |
 | David | Bloque 3 (Daniel) | He tocado `Scenes/npcs/stalker.gd` para que el guardia avance una guía por paso (S49), conservando `check_player()`, visión, captura e investigación por sala. Revisar cuando se integre la seguridad definitiva | Aviso a Daniel |
 | David | Bloque 5 (Samuel) | `Scripts/phases/search_phase.gd` y `Scripts/ui/heist_tactical_layers.gd` siguen trazando rutas por salas (`find_room_path`); con S41 el heist se mueve por guías. Actualizar la ruta y el cálculo de pasos/turnos cuando se unifiquen | Pendiente (P86) |
+| Daniel (Bloque 3) | David / Bloque 5 | Sobre `board-layout-tests`: las reglas de seguridad y las rutas de Search pasan de salas a tramos (`zone_*` en `casino_grid.gd`, S50). Corrige los turnos estimados de Search y la captura a distancia en salas grandes. Se retiran `find_guide_path()` y `get_room_guide_near()`, sustituidas por `find_zone_path()` | Hecho por Daniel (integrado junto con `board-layout-tests`) |
 
 ## 6. Limpieza pendiente (no borrar sin su dueño)
 

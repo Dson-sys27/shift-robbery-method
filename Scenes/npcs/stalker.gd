@@ -1,16 +1,15 @@
 class_name StalkerNpc
 extends CharacterBody2D
 ## Turn-based NPC: on its turn it spots the player, investigates prop alerts or
-## patrols near its spawn room, then walks up to a few rooms towards its target.
-## Movement follows the same movement guides as the player: one slot centre per
-## step, including guides inside a merged room. Vision, investigation and
-## capture still use the room containing the current guide (GDD 5.8, P77, S49).
-## Vision is measured in rooms (S41): the guard chases what it sees in its own
-## room and investigates what it glimpses in the connected rooms next to it. On
-## patrol it only looks ahead; once alerted it watches every connected room.
+## patrols near its spawn zone, then walks up to a few zones towards its target.
+## Movement is zone based, like the player: one zone (the stretch of a room
+## around a movement guide) per step (GDD 5.8, P77, S49, S50).
+## Vision is measured in zones (S41, S50): the guard chases what it sees in its own
+## zone and investigates what it glimpses in the connected zones next to it. On
+## patrol it only looks ahead; once alerted it watches every connected zone.
 ## Security rules (S28-S30): vision is checked after every step of the player
 ## and of each NPC; an NPC that was already chasing captures the player when it
-## ends a step in the player's room or starts its turn there.
+## ends a step in the player's zone or starts its turn there.
 
 ## Emitted when this NPC catches the player (GameManager ends the run).
 signal player_captured(npc: Node2D)
@@ -19,22 +18,21 @@ signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
 
 enum AIState { PATROL, INVESTIGATE, CHASE }
 
-@export var room_step_duration := 0.27
-## Alerts further away than this many room steps are not heard (S42).
-@export var hearing_radius_rooms := 2
+@export var zone_step_duration := 0.27
+## Alerts further away than this many zone steps are not heard (S42).
+@export var hearing_radius_zones := 2
 ## Room steps per turn while investigating or chasing (S47).
 @export var alert_steps_per_turn := 2
-@export var patrol_radius_rooms := 2
+@export var patrol_radius_zones := 2
 @export var debug_path := false
 
 ## How clearly the guard sees the player, from worst to best (S41).
-enum Sight { NONE, ADJACENT_ROOM, SAME_ROOM }
+enum Sight { NONE, ADJACENT_ZONE, SAME_ZONE }
 
-var spawn_room := -1
-var current_room := -1
-var target_room := -1
-## Guide cells to walk through, excluding the current one.
-var guide_path: Array[Vector2i] = []
+var spawn_zone := -1
+var current_zone := -1
+var target_zone := -1
+var zone_path: Array[int] = []
 var current_cell := Vector2i.ZERO
 var state: AIState = AIState.PATROL
 ## Best sighting already logged in this encounter, which lasts until the guard
@@ -48,7 +46,7 @@ var is_acting := false
 ## Per-NPC generator seeded from the day seed, so patrols are reproducible.
 var _rng := RandomNumberGenerator.new()
 var _leaving := false
-## Emitted when the current room step ends or is cut short by leaving the tree.
+## Emitted when the current zone step ends or is cut short by leaving the tree.
 signal _step_finished
 
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
@@ -76,36 +74,36 @@ func set_rng_seed(value: int) -> void:
 	_rng.seed = value
 
 
-## Places the NPC on the center of its spawn room after the grid is generated.
-func set_spawn_room(room_index: int) -> void:
+## Places the NPC on the center of its spawn zone after the grid is generated.
+func set_spawn_zone(zone_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or room_index < 0 or room_index >= grid.room_count():
+	if grid == null or zone_index < 0 or zone_index >= grid.zone_count():
 		return
 	_cancel_step()
-	spawn_room = room_index
-	current_room = room_index
-	current_cell = grid.get_room_guide(room_index)
+	spawn_zone = zone_index
+	current_zone = zone_index
+	current_cell = grid.get_zone_center(zone_index)
 	global_position = grid.cell_to_world(current_cell)
-	guide_path.clear()
-	target_room = -1
+	zone_path.clear()
+	target_zone = -1
 	state = AIState.PATROL
 	_logged_sight = Sight.NONE
 	velocity = Vector2.ZERO
-	# Start looking at a connected room, chosen from the day seed.
-	var neighbors := grid.get_room_neighbors(room_index)
+	# Start looking at a connected zone, chosen from the day seed.
+	var neighbors := grid.get_zone_neighbors(zone_index)
 	if not neighbors.is_empty():
-		facing = _direction_to_room(neighbors[_rng.randi_range(0, neighbors.size() - 1)])
+		facing = _direction_to_zone(neighbors[_rng.randi_range(0, neighbors.size() - 1)])
 		sprite.play("i_" + facing)
 
 
-## Kept for compatibility: spawns on the room that contains [param cell].
+## Kept for compatibility: spawns on the zone that contains [param cell].
 func set_spawn_cell(cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
-	var room_index := grid.room_at_cell(cell)
-	if room_index >= 0:
-		set_spawn_room(room_index)
+	var zone_index := grid.zone_at_cell(cell)
+	if zone_index >= 0:
+		set_spawn_zone(zone_index)
 
 
 ## Keeps alert signals connected after props are regenerated for a new day.
@@ -127,7 +125,7 @@ func take_turn(max_steps: int = 3) -> void:
 
 
 func _run_turn(max_steps: int) -> void:
-	if GameManager.grid == null or current_room < 0 or _leaving:
+	if GameManager.grid == null or current_zone < 0 or _leaving:
 		return
 	check_player()
 	if _is_capturing():
@@ -136,18 +134,18 @@ func _run_turn(max_steps: int) -> void:
 	_choose_target()
 	var steps := 0
 	while steps < _step_budget(max_steps) and not _leaving:
-		if guide_path.is_empty():
+		if zone_path.is_empty():
 			break
 		var grid: CasinoGrid = GameManager.grid
 		if grid == null:
 			return
-		var next_cell: Vector2i = guide_path[0]
-		if not grid.is_guide(next_cell):
-			guide_path.clear()
+		var next_zone: int = zone_path[0]
+		if next_zone == current_zone or not grid.is_zone_connected(current_zone, next_zone):
+			zone_path.clear()
 			break
-		guide_path.remove_at(0)
+		zone_path.remove_at(0)
 		var was_chasing := state == AIState.CHASE
-		await _step_to(next_cell)
+		await _step_to(next_zone)
 		if _leaving:
 			return
 		steps += 1
@@ -162,58 +160,58 @@ func _run_turn(max_steps: int) -> void:
 ## of its turn, after each of its steps and after each player step (S29).
 func check_player() -> void:
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or current_room < 0 or _leaving:
+	if grid == null or current_zone < 0 or _leaving:
 		return
 	var player_cell := grid.player_cell
 	if player_cell == Vector2i(-1, -1):
 		return
-	var player_room := grid.room_at_cell(player_cell)
-	var sight := get_sight_of_room(player_room)
+	var player_zone := grid.zone_at_cell(player_cell)
+	var sight := get_sight_of_zone(player_zone)
 	if sight == Sight.NONE:
 		if state == AIState.PATROL:
 			_logged_sight = Sight.NONE
 		if state == AIState.CHASE:
-			# Lost sight: search the room the player was last seen heading to (S30).
+			# Lost sight: search the zone the player was last seen heading to (S30).
 			state = AIState.INVESTIGATE
-			target_room = -1
-			_set_target_room(player_room)
+			target_zone = -1
+			_set_target_zone(player_zone)
 		return
 	if sight > _logged_sight:
 		_logged_sight = sight
 		_register_sighting(sight)
-	# A glimpse from the next room does not start a chase, so a guard can never
+	# A glimpse from the next zone does not start a chase, so a guard can never
 	# discover and capture the player in the same turn (S28, S41).
-	if sight == Sight.SAME_ROOM:
+	if sight == Sight.SAME_ZONE:
 		state = AIState.CHASE
 	elif state != AIState.CHASE:
 		state = AIState.INVESTIGATE
-	_set_target_room(player_room)
+	_set_target_zone(player_zone)
 
 
 ## Rooms this guard sees right now: its own first, then the connected ones (only
 ## the one it is facing while on patrol). "Paso silencioso" leaves just its own
-## room (S32, S41).
-func get_watched_rooms() -> Array[int]:
+## zone (S32, S41).
+func get_watched_zones() -> Array[int]:
 	var result: Array[int] = []
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or current_room < 0:
+	if grid == null or current_zone < 0:
 		return result
-	result.append(current_room)
+	result.append(current_zone)
 	if GameManager.has_skill("paso_silencioso"):
 		return result
-	for neighbor in grid.get_room_neighbors(current_room):
-		if state != AIState.PATROL or _direction_to_room(neighbor) == facing:
+	for neighbor in grid.get_zone_neighbors(current_zone):
+		if state != AIState.PATROL or _direction_to_zone(neighbor) == facing:
 			result.append(neighbor)
 	return result
 
 
-## How well this guard sees [param room_index].
-func get_sight_of_room(room_index: int) -> Sight:
-	if room_index < 0:
+## How well this guard sees [param zone_index].
+func get_sight_of_zone(zone_index: int) -> Sight:
+	if zone_index < 0:
 		return Sight.NONE
-	if room_index == current_room:
-		return Sight.SAME_ROOM
-	return Sight.ADJACENT_ROOM if get_watched_rooms().has(room_index) else Sight.NONE
+	if zone_index == current_zone:
+		return Sight.SAME_ZONE
+	return Sight.ADJACENT_ZONE if get_watched_zones().has(zone_index) else Sight.NONE
 
 
 ## Alerted guards move slower than the player, so running away can work (S47).
@@ -221,18 +219,18 @@ func _step_budget(max_steps: int) -> int:
 	return max_steps if state == AIState.PATROL else mini(max_steps, alert_steps_per_turn)
 
 
-## True when this NPC is chasing and shares the player's room.
+## True when this NPC is chasing and shares the player's zone.
 func _is_capturing() -> bool:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null or state != AIState.CHASE:
 		return false
-	return grid.room_at_cell(grid.player_cell) == current_room
+	return grid.zone_at_cell(grid.player_cell) == current_zone
 
 
 func _capture() -> void:
 	# TODO: P78 - S28: capture rule is not confirmed by the team.
 	print("[Security] Player captured by %s." % name)
-	guide_path.clear()
+	zone_path.clear()
 	player_captured.emit(self)
 
 
@@ -244,23 +242,23 @@ func _choose_target() -> void:
 	if state == AIState.CHASE:
 		return
 	if state == AIState.INVESTIGATE:
-		if guide_path.is_empty():
+		if zone_path.is_empty():
 			state = AIState.PATROL
-			target_room = -1
+			target_zone = -1
 		return
-	if not guide_path.is_empty():
+	if not zone_path.is_empty():
 		return
-	var candidates := _rooms_within(grid, spawn_room, patrol_radius_rooms)
+	var candidates := _zones_within(grid, spawn_zone, patrol_radius_zones)
 	if candidates.is_empty():
 		return
 	var pick: int = candidates[_rng.randi_range(0, candidates.size() - 1)]
-	if pick == current_room:
+	if pick == current_zone:
 		return
-	_set_target_room(pick)
+	_set_target_zone(pick)
 
 
-## Rooms reachable from [param origin] within [param radius] room steps.
-func _rooms_within(grid: CasinoGrid, origin: int, radius: int) -> Array[int]:
+## Rooms reachable from [param origin] within [param radius] zone steps.
+func _zones_within(grid: CasinoGrid, origin: int, radius: int) -> Array[int]:
 	var result: Array[int] = []
 	if origin < 0:
 		return result
@@ -273,7 +271,7 @@ func _rooms_within(grid: CasinoGrid, origin: int, radius: int) -> Array[int]:
 			result.append(current)
 		if steps >= radius:
 			continue
-		for neighbor in grid.get_room_neighbors(current):
+		for neighbor in grid.get_zone_neighbors(current):
 			var next := int(neighbor)
 			if visited.has(next):
 				continue
@@ -285,79 +283,77 @@ func _rooms_within(grid: CasinoGrid, origin: int, radius: int) -> Array[int]:
 func _on_alert_emitted(cell: Vector2i) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid != null:
-		hear_alert(grid.room_at_cell(cell))
+		hear_alert(grid.zone_at_cell(cell))
 
 
-## Sends this guard to [param room_index] if the alert is close enough (S42).
+## Sends this guard to [param zone_index] if the alert is close enough (S42).
 ## TODO: noise rules are not confirmed (P79 / S42).
-func hear_alert(room_index: int) -> void:
+func hear_alert(zone_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
-	if state == AIState.CHASE or grid == null or room_index < 0:
+	if state == AIState.CHASE or grid == null or zone_index < 0:
 		return
-	if room_index != current_room:
-		var steps := grid.find_room_path(current_room, room_index).size()
-		if steps == 0 or steps > hearing_radius_rooms:
+	if zone_index != current_zone:
+		var steps := grid.find_zone_path(current_zone, zone_index).size()
+		if steps == 0 or steps > hearing_radius_zones:
 			return
-	investigate(room_index)
+	investigate(zone_index)
 
 
-## Walks to [param room_index] to search it, whatever the distance.
-func investigate(room_index: int) -> void:
-	_set_target_room(room_index)
+## Walks to [param zone_index] to search it, whatever the distance.
+func investigate(zone_index: int) -> void:
+	_set_target_zone(zone_index)
 	state = AIState.INVESTIGATE
 
 
-## Replaces the current route with the shortest guide path into [param room_index].
-func _set_target_room(room_index: int) -> void:
+## Replaces the current route with the shortest zone path to [param zone_index].
+func _set_target_zone(zone_index: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or room_index < 0:
+	if grid == null or zone_index < 0:
 		return
-	if target_room == room_index and not guide_path.is_empty():
+	if target_zone == zone_index and not zone_path.is_empty():
 		return
-	target_room = room_index
-	var target_cell := grid.get_room_guide_near(room_index, current_cell)
-	if target_cell == Vector2i(-1, -1):
-		return
-	guide_path = grid.find_guide_path(current_cell, target_cell)
+	target_zone = zone_index
+	zone_path = grid.find_zone_path(current_zone, zone_index)
 	if debug_path:
-		print("Guide path to room %d: %d steps" % [room_index, guide_path.size()])
+		print("Room path to %d: %d zones" % [zone_index, zone_path.size()])
 
 
 func _finish_turn() -> void:
-	if state == AIState.INVESTIGATE and guide_path.is_empty():
+	if state == AIState.INVESTIGATE and zone_path.is_empty():
 		state = AIState.PATROL
-		target_room = -1
+		target_zone = -1
 
 
 ## Logs an error whose weight depends on how close the sighting is.
 ## TODO: P77/P95 - S9/S41: error weights are not confirmed.
 func _register_sighting(sight: Sight) -> void:
-	var id := &"spotted_same_room"
+	var id := &"spotted_close"
 	var weight := 1.0
-	if sight == Sight.ADJACENT_ROOM:
-		id = &"spotted_next_room"
+	if sight == Sight.ADJACENT_ZONE:
+		id = &"spotted_far"
 		weight = 0.4
 	RunManager.run_log.add_error(id, weight)
 	player_spotted.emit(self, id, weight)
 	print("[Security] %s spotted the player (%s)." % [name, id])
 
 
-## Animates one guide step and waits for it to finish.
-func _step_to(next_cell: Vector2i) -> void:
+## Animates one zone step and waits for it to finish.
+func _step_to(next_zone: int) -> void:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return
-	facing = _direction_name(next_cell - current_cell)
+	var next_cell := grid.get_zone_center(next_zone)
+	facing = _direction_to_zone(next_zone)
 	sprite.play("w_" + facing)
 	step_tween = create_tween()
 	step_tween.tween_property(
-		self, "global_position", grid.cell_to_world(next_cell), room_step_duration)
+		self, "global_position", grid.cell_to_world(next_cell), zone_step_duration)
 	step_tween.finished.connect(func() -> void: _step_finished.emit())
 	await _step_finished
 	step_tween = null
 	if _leaving:
 		return
-	current_room = grid.room_at_cell(next_cell)
+	current_zone = next_zone
 	current_cell = next_cell
 	global_position = grid.cell_to_world(current_cell)
 	sprite.play("i_" + facing)
@@ -370,8 +366,8 @@ func _cancel_step() -> void:
 	velocity = Vector2.ZERO
 
 
-func _direction_to_room(room_index: int) -> String:
-	return _direction_name(GameManager.grid.get_room_center(room_index) - current_cell)
+func _direction_to_zone(zone_index: int) -> String:
+	return _direction_name(GameManager.grid.get_zone_center(zone_index) - current_cell)
 
 
 func _direction_name(direction: Vector2i) -> String:

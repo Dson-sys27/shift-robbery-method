@@ -1,7 +1,7 @@
 class_name MotionDetector
 extends SecurityDevice
 ## Detector that is switched on every other round and triggers each time the
-## player enters or leaves its room while it is on (S45).
+## player enters or leaves its zone while it is on (S45).
 ## TODO: motion detector rules are not confirmed (P38 / S45).
 
 const ERROR_ID := &"motion_detected"
@@ -27,6 +27,6 @@ func _is_active_at(round_number: int) -> bool:
 	return (round_number + _phase) % 2 == 0
 
 
-func _on_player_moved(from_room: int, to_room: int) -> void:
-	if from_room != to_room and is_active() and (from_room == room_index or to_room == room_index):
+func _on_player_moved(from_zone: int, to_zone: int) -> void:
+	if from_zone != to_zone and is_active() and (from_zone == zone_index or to_zone == zone_index):
 		_detect(ERROR_ID, ERROR_WEIGHT)

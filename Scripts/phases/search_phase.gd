@@ -2,7 +2,7 @@ class_name SearchPhase
 extends Node2D
 ## Tactical Search phase overlay (GDD 5.1.1, Bloque 5).
 ## Lets the player freely pan/zoom the full level, preview guard patrols/vision
-## on the map, and plot a connected room route before starting the Heist.
+## on the map, and plot a connected zone route before starting the Heist.
 ## Route plotting can stay visible as a subtle guide during the Heist ([R]).
 ## TODO: confirm whether Search routes persist and preview patrols (P75, P86 / S33-S35).
 
@@ -44,8 +44,8 @@ var planned_route: Array[int] = []
 var keep_route_in_heist: bool = true
 var show_route_in_heist: bool = true
 var show_all_patrols: bool = false
-var hovered_room: int = -1
-var inspected_room: int = -1
+var hovered_zone: int = -1
+var inspected_zone: int = -1
 var pinned_guard: StalkerNpc = null
 
 var _route_history: Array[int] = []
@@ -147,13 +147,13 @@ func enter_search() -> void:
 	_is_dragging = false
 	_drag_button = -1
 	_drag_moved = false
-	hovered_room = -1
-	inspected_room = -1
+	hovered_zone = -1
+	inspected_zone = -1
 	pinned_guard = null
 	_route_history.clear()
 	planned_route.clear()
-	if grid != null and grid.room_count() > 0:
-		planned_route.append(grid.entrance_room)
+	if grid != null and grid.zone_count() > 0:
+		planned_route.append(grid.entrance_zone)
 	_attach_floor_layer()
 	_hide_gameplay_ui()
 	_ui_layer.visible = true
@@ -215,7 +215,7 @@ func frame_full_map() -> void:
 	camera.make_current()
 
 
-## Centers the Search camera on the player's entrance room at Heist zoom.
+## Centers the Search camera on the player's entrance zone at Heist zoom.
 func focus_player() -> void:
 	var camera := _get_camera()
 	var grid: CasinoGrid = GameManager.grid
@@ -229,24 +229,24 @@ func focus_player() -> void:
 	camera.make_current()
 
 
-## Extends the planned route from its current end room to [param room_index]
-## along the shortest connected room path. Returns true when steps were added.
-## TODO: room-graph route plotting (P86 / S34).
-func extend_route_to(room_index: int) -> bool:
+## Extends the planned route from its current end zone to [param zone_index]
+## along the shortest connected zone path. Returns true when steps were added.
+## TODO: zone-graph route plotting (P86 / S34).
+func extend_route_to(zone_index: int) -> bool:
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or room_index < 0 or room_index >= grid.room_count():
+	if grid == null or zone_index < 0 or zone_index >= grid.zone_count():
 		return false
 	if planned_route.is_empty():
-		planned_route.append(grid.entrance_room)
+		planned_route.append(grid.entrance_zone)
 	var current_tip: int = planned_route[planned_route.size() - 1]
-	if room_index == current_tip:
+	if zone_index == current_tip:
 		return false
-	var segment := grid.find_room_path(current_tip, room_index)
+	var segment := grid.find_zone_path(current_tip, zone_index)
 	if segment.is_empty():
 		return false
 	_route_history.append(planned_route.size())
-	for next_room in segment:
-		planned_route.append(next_room)
+	for next_zone in segment:
+		planned_route.append(next_zone)
 	_play_sfx(SFX_PLOT)
 	_refresh_ui()
 	queue_redraw()
@@ -265,26 +265,26 @@ func undo_route_step() -> bool:
 	return true
 
 
-## Clears the planned route back to the entrance room.
+## Clears the planned route back to the entrance zone.
 func clear_route() -> void:
 	var grid: CasinoGrid = GameManager.grid
 	var had_steps := planned_route.size() > 1
 	_route_history.clear()
 	planned_route.clear()
-	if grid != null and grid.room_count() > 0:
-		planned_route.append(grid.entrance_room)
+	if grid != null and grid.zone_count() > 0:
+		planned_route.append(grid.entrance_zone)
 	if had_steps:
 		_play_sfx(SFX_UNDO)
 	_refresh_ui()
 	queue_redraw()
 
 
-## Number of room-to-room steps in the currently plotted route.
+## Number of zone-to-zone steps in the currently plotted route.
 func get_route_step_count() -> int:
 	return maxi(planned_route.size() - 1, 0)
 
 
-## Effective room steps per player turn (including active Invest perks).
+## Effective zone steps per player turn (including active Invest perks).
 func get_moves_per_turn() -> int:
 	return GameManager.MOVES_PER_TURN + (1 if GameManager.has_skill("movimiento_extra") else 0)
 
@@ -307,17 +307,17 @@ func toggle_heist_route() -> void:
 	queue_redraw()
 
 
-## Computes all rooms within the guard's patrol radius (matching StalkerNpc BFS).
+## Computes all zones within the guard's patrol radius (matching StalkerNpc BFS).
 ## TODO: patrol preview during Search (P75, P86 / S35).
-func get_guard_patrol_rooms(guard: StalkerNpc) -> Array[int]:
+func get_guard_patrol_zones(guard: StalkerNpc) -> Array[int]:
 	var result: Array[int] = []
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null or guard == null or not is_instance_valid(guard):
 		return result
-	var origin: int = guard.spawn_room
-	if origin < 0 or origin >= grid.room_count():
+	var origin: int = guard.spawn_zone
+	if origin < 0 or origin >= grid.zone_count():
 		return result
-	var radius: int = guard.patrol_radius_rooms
+	var radius: int = guard.patrol_radius_zones
 	var visited: Dictionary = {origin: 0}
 	var queue: Array[int] = [origin]
 	while not queue.is_empty():
@@ -326,52 +326,52 @@ func get_guard_patrol_rooms(guard: StalkerNpc) -> Array[int]:
 		result.append(current)
 		if dist >= radius:
 			continue
-		for neighbor in grid.get_room_neighbors(current):
-			var next_room := int(neighbor)
-			if visited.has(next_room):
+		for neighbor in grid.get_zone_neighbors(current):
+			var next_zone := int(neighbor)
+			if visited.has(next_zone):
 				continue
-			visited[next_room] = dist + 1
-			queue.append(next_room)
+			visited[next_zone] = dist + 1
+			queue.append(next_zone)
 	return result
 
 
-## Cells of every room [param guard] watches right now (same rule as the guard, S41).
+## Cells of every zone [param guard] watches right now (same rule as the guard, S41).
 func get_guard_vision_cells(guard: StalkerNpc) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null or guard == null or not is_instance_valid(guard):
 		return result
-	for room_index in guard.get_watched_rooms():
-		result.append_array(grid.get_room_cells(room_index))
+	for zone_index in guard.get_watched_zones():
+		result.append_array(grid.get_zone_cells(zone_index))
 	return result
 
 
-## Returns structured inspection metadata for [param room_index].
-func get_room_info(room_index: int) -> Dictionary:
+## Returns structured inspection metadata for [param zone_index].
+func get_zone_info(zone_index: int) -> Dictionary:
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null or room_index < 0 or room_index >= grid.room_count():
+	if grid == null or zone_index < 0 or zone_index >= grid.zone_count():
 		return {}
 	var guards_here := 0
 	var patrols_here := 0
 	for guard in _get_guards():
-		if guard.current_room == room_index:
+		if guard.current_zone == zone_index:
 			guards_here += 1
-		if get_guard_patrol_rooms(guard).has(room_index):
+		if get_guard_patrol_zones(guard).has(zone_index):
 			patrols_here += 1
 	var steps_from_entrance := 0
-	if room_index != grid.entrance_room:
-		steps_from_entrance = grid.find_room_path(grid.entrance_room, room_index).size()
+	if zone_index != grid.entrance_zone:
+		steps_from_entrance = grid.find_zone_path(grid.entrance_zone, zone_index).size()
 	var steps_from_tip := 0
 	if not planned_route.is_empty():
 		var tip: int = planned_route[planned_route.size() - 1]
-		if room_index != tip:
-			steps_from_tip = grid.find_room_path(tip, room_index).size()
+		if zone_index != tip:
+			steps_from_tip = grid.find_zone_path(tip, zone_index).size()
 	return {
-		"room_index": room_index,
-		"is_entrance": room_index == grid.entrance_room,
-		"is_exit": room_index == grid.exit_room,
-		"slot_machine_count": _count_slot_machines_in_room(room_index),
-		"guards_in_room": guards_here,
+		"zone_index": zone_index,
+		"is_entrance": grid.get_zone_room(zone_index) == grid.entrance_room,
+		"is_exit": grid.get_zone_room(zone_index) == grid.exit_room,
+		"slot_machine_count": _count_slot_machines_in_room(grid.get_zone_room(zone_index)),
+		"guards_in_zone": guards_here,
 		"guards_patrolling": patrols_here,
 		"steps_from_entrance": steps_from_entrance,
 		"steps_from_route_tip": steps_from_tip,
@@ -429,11 +429,11 @@ func _handle_search_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			var room_index := _room_at_world_tolerant(get_global_mouse_position())
-			if room_index >= 0:
-				inspected_room = room_index
-				pinned_guard = _get_first_guard_in_room(room_index)
-				extend_route_to(room_index)
+			var zone_index := _zone_at_world_tolerant(get_global_mouse_position())
+			if zone_index >= 0:
+				inspected_zone = zone_index
+				pinned_guard = _get_first_guard_in_zone(zone_index)
+				extend_route_to(zone_index)
 				_refresh_ui()
 				queue_redraw()
 				if _floor_layer != null:
@@ -452,9 +452,9 @@ func _handle_search_input(event: InputEvent) -> void:
 				_drag_moved = true
 			get_viewport().set_input_as_handled()
 			return
-		var new_hover := _room_at_world_tolerant(get_global_mouse_position())
-		if new_hover != hovered_room:
-			hovered_room = new_hover
+		var new_hover := _zone_at_world_tolerant(get_global_mouse_position())
+		if new_hover != hovered_zone:
+			hovered_zone = new_hover
 			queue_redraw()
 			if _floor_layer != null:
 				_floor_layer.queue_redraw()
@@ -575,13 +575,13 @@ func _draw_floor_overlay() -> void:
 	var focus_guards := _get_guards_to_preview()
 	var patrol_drawn: Dictionary = {}
 	for guard in focus_guards:
-		for room_idx in get_guard_patrol_rooms(guard):
-			if patrol_drawn.has(room_idx):
+		for zone_idx in get_guard_patrol_zones(guard):
+			if patrol_drawn.has(zone_idx):
 				continue
-			patrol_drawn[room_idx] = true
-			var room_rect := _room_world_rect(grid, room_idx)
-			_floor_layer.draw_rect(room_rect, COLOR_PATROL_FILL)
-			_draw_dashed_rect(_floor_layer, room_rect.grow(-2.0), COLOR_PATROL_BORDER, 1.5, 4.0)
+			patrol_drawn[zone_idx] = true
+			var zone_rect := _zone_world_rect(grid, zone_idx)
+			_floor_layer.draw_rect(zone_rect, COLOR_PATROL_FILL)
+			_draw_dashed_rect(_floor_layer, zone_rect.grow(-2.0), COLOR_PATROL_BORDER, 1.5, 4.0)
 
 	var vision_drawn: Dictionary = {}
 	for guard in focus_guards:
@@ -593,11 +593,11 @@ func _draw_floor_overlay() -> void:
 			_floor_layer.draw_rect(cell_rect, COLOR_VISION_FILL)
 			_floor_layer.draw_rect(cell_rect.grow(-0.5), COLOR_VISION_BORDER, false, 1.0)
 
-	if inspected_room >= 0 and inspected_room < grid.room_count():
-		var inspect_rect := _room_world_rect(grid, inspected_room)
+	if inspected_zone >= 0 and inspected_zone < grid.zone_count():
+		var inspect_rect := _zone_world_rect(grid, inspected_zone)
 		_floor_layer.draw_rect(inspect_rect.grow(1.5), COLOR_INSPECT, false, 2.0)
-	if hovered_room >= 0 and hovered_room < grid.room_count():
-		var hover_rect := _room_world_rect(grid, hovered_room)
+	if hovered_zone >= 0 and hovered_zone < grid.zone_count():
+		var hover_rect := _zone_world_rect(grid, hovered_zone)
 		_floor_layer.draw_rect(hover_rect.grow(2.5), COLOR_HOVER, false, 2.0)
 
 
@@ -618,8 +618,8 @@ func _draw_planned_route(grid: CasinoGrid) -> void:
 	var line_color := COLOR_ROUTE if is_active else COLOR_ROUTE_HEIST
 	var line_width := 3.0 if is_active else 2.0
 	var pts := PackedVector2Array()
-	for room_idx in planned_route:
-		pts.append(grid.cell_to_world(grid.get_room_center(room_idx)))
+	for zone_idx in planned_route:
+		pts.append(grid.cell_to_world(grid.get_zone_center(zone_idx)))
 
 	if is_active:
 		draw_polyline(pts, COLOR_ROUTE_SHADOW, line_width + 2.5, true)
@@ -654,17 +654,17 @@ func _draw_planned_route(grid: CasinoGrid) -> void:
 
 
 func _draw_hover_preview_route(grid: CasinoGrid) -> void:
-	if hovered_room < 0 or hovered_room >= grid.room_count() or planned_route.is_empty():
+	if hovered_zone < 0 or hovered_zone >= grid.zone_count() or planned_route.is_empty():
 		return
 	var tip: int = planned_route[planned_route.size() - 1]
-	if hovered_room == tip:
+	if hovered_zone == tip:
 		return
-	var preview := grid.find_room_path(tip, hovered_room)
+	var preview := grid.find_zone_path(tip, hovered_zone)
 	if preview.is_empty():
 		return
-	var prev_pos := grid.cell_to_world(grid.get_room_center(tip))
-	for room_idx in preview:
-		var next_pos := grid.cell_to_world(grid.get_room_center(room_idx))
+	var prev_pos := grid.cell_to_world(grid.get_zone_center(tip))
+	for zone_idx in preview:
+		var next_pos := grid.cell_to_world(grid.get_zone_center(zone_idx))
 		draw_dashed_line(prev_pos, next_pos, COLOR_PREVIEW, 2.5, 5.0)
 		draw_circle(next_pos, 3.0, COLOR_PREVIEW)
 		prev_pos = next_pos
@@ -727,17 +727,17 @@ func _draw_text(canvas: CanvasItem, center: Vector2, text: String, font_size: in
 
 # --- Inspection & entity queries ---
 
-func _room_at_world_tolerant(world_pos: Vector2) -> int:
+func _zone_at_world_tolerant(world_pos: Vector2) -> int:
 	var grid: CasinoGrid = GameManager.grid
 	if grid == null:
 		return -1
-	var exact := grid.room_at_world(world_pos)
+	var exact := grid.zone_at_world(world_pos)
 	if exact >= 0:
 		return exact
 	var cell := grid.world_to_cell(world_pos)
-	for room_idx in range(grid.room_count()):
-		if grid.get_room_rect(room_idx).grow(1).has_point(cell):
-			return room_idx
+	for zone_idx in range(grid.zone_count()):
+		if grid.get_zone_rect(zone_idx).grow(1).has_point(cell):
+			return zone_idx
 	return -1
 
 
@@ -748,18 +748,25 @@ func _room_world_rect(grid: CasinoGrid, room_index: int) -> Rect2:
 		Vector2(room.size * CasinoGrid.CELL_SIZE))
 
 
+func _zone_world_rect(grid: CasinoGrid, zone_index: int) -> Rect2:
+	var zone := grid.get_zone_rect(zone_index)
+	return Rect2(
+		Vector2(zone.position * CasinoGrid.CELL_SIZE),
+		Vector2(zone.size * CasinoGrid.CELL_SIZE))
+
+
 func _get_guards() -> Array[StalkerNpc]:
 	var result: Array[StalkerNpc] = []
 	for node in get_tree().get_nodes_in_group("npc"):
 		var guard := node as StalkerNpc
-		if guard != null and is_instance_valid(guard) and guard.current_room >= 0:
+		if guard != null and is_instance_valid(guard) and guard.current_zone >= 0:
 			result.append(guard)
 	return result
 
 
-func _get_first_guard_in_room(room_index: int) -> StalkerNpc:
+func _get_first_guard_in_zone(zone_index: int) -> StalkerNpc:
 	for guard in _get_guards():
-		if guard.current_room == room_index:
+		if guard.current_zone == zone_index:
 			return guard
 	return null
 
@@ -769,22 +776,22 @@ func _get_guards_to_preview() -> Array[StalkerNpc]:
 	if show_all_patrols:
 		return all_guards
 	var result: Array[StalkerNpc] = []
-	var hover_guard := _get_first_guard_in_room(hovered_room) if hovered_room >= 0 else null
+	var hover_guard := _get_first_guard_in_zone(hovered_zone) if hovered_zone >= 0 else null
 	if hover_guard != null:
 		result.append(hover_guard)
 		return result
-	if hovered_room >= 0:
+	if hovered_zone >= 0:
 		for guard in all_guards:
-			if get_guard_patrol_rooms(guard).has(hovered_room):
+			if get_guard_patrol_zones(guard).has(hovered_zone):
 				result.append(guard)
 		if not result.is_empty():
 			return result
 	if pinned_guard != null and is_instance_valid(pinned_guard):
 		result.append(pinned_guard)
 		return result
-	if inspected_room >= 0:
+	if inspected_zone >= 0:
 		for guard in all_guards:
-			if guard.current_room == inspected_room or get_guard_patrol_rooms(guard).has(inspected_room):
+			if guard.current_zone == inspected_zone or get_guard_patrol_zones(guard).has(inspected_zone):
 				result.append(guard)
 	return result
 
@@ -811,20 +818,20 @@ func _count_slot_machines_in_room(room_index: int) -> int:
 func _count_route_danger_steps() -> int:
 	if planned_route.size() < 2:
 		return 0
-	var danger_rooms: Dictionary = {}
+	var danger_zones: Dictionary = {}
 	for guard in _get_guards():
-		danger_rooms[guard.current_room] = true
-		for room_idx in get_guard_patrol_rooms(guard):
-			danger_rooms[room_idx] = true
+		danger_zones[guard.current_zone] = true
+		for zone_idx in get_guard_patrol_zones(guard):
+			danger_zones[zone_idx] = true
 	for device in GameManager.spawned_devices:
-		danger_rooms[device.room_index] = true
+		danger_zones[device.zone_index] = true
 		var camera := device as SecurityCamera
 		if camera != null:
-			for room_idx in camera.pan_rooms:
-				danger_rooms[room_idx] = true
+			for zone_idx in camera.pan_zones + GameManager.grid.get_room_zones(camera.room_index):
+				danger_zones[zone_idx] = true
 	var hits := 0
 	for i in range(1, planned_route.size()):
-		if danger_rooms.has(planned_route[i]):
+		if danger_zones.has(planned_route[i]):
 			hits += 1
 	return hits
 
@@ -1081,7 +1088,7 @@ func _refresh_ui() -> void:
 	if GameManager.has_skill("movimiento_extra"):
 		perks.append(tr("+1 MOVE"))
 	if GameManager.has_skill("paso_silencioso"):
-		perks.append(tr("GUARDS SEE 1 ROOM"))
+		perks.append(tr("GUARDS SEE 1 AREA"))
 	if GameManager.has_skill("que_suertudo"):
 		perks.append(tr("3x SLOTS LUCK"))
 	_perks_label.text = tr("PERKS: %s") % ", ".join(perks) if not perks.is_empty() else ""

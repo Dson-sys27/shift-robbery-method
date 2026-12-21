@@ -436,7 +436,7 @@ func _update_context_prompt(player_room: int) -> void:
 		_context_label.text = tr("[E] PLAY SLOT (1 MOVE)")
 		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
 		return
-	_context_label.text = tr("WASD: MOVE ROOM")
+	_context_label.text = tr("WASD: MOVE")
 	_context_label.add_theme_color_override("font_color", Color(0.74, 0.8, 0.88))
 
 

@@ -7,6 +7,6 @@
 script = ExtResource("1_data")
 id = "paso_silencioso"
 nombre = "Paso silencioso"
-descripcion = "Los guardias solo ven su propia sala el siguiente dia."
+descripcion = "Los guardias solo ven su propia zona el siguiente dia."
 precio = 1600
 icono = ExtResource("2_icon")

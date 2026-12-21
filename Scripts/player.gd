@@ -1,6 +1,6 @@
 extends CharacterBody2D
 ## Guide-based player: one WASD press moves to the adjacent movement guide
-## (slot centre), including guides inside the same merged room (S41). Vision,
+## (slot centre), including guides inside the same merged room (S49). Vision,
 ## props and capture still use the room that contains the guide.
 ## The player spends at most [member moves_left] guide steps per turn; Shift
 ## ends the turn early (handled by GameManager).

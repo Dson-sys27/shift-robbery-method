@@ -93,11 +93,11 @@ func _draw_live_vision(grid: CasinoGrid) -> void:
 		if guard == null or not is_instance_valid(guard):
 			continue
 		# Same rule the guard uses to spot the player (S41).
-		for room_index in guard.get_watched_rooms():
-			if drawn.has(room_index):
+		for zone_index in guard.get_watched_zones():
+			if drawn.has(zone_index):
 				continue
-			drawn[room_index] = true
-			for cell in grid.get_room_cells(room_index):
+			drawn[zone_index] = true
+			for cell in grid.get_zone_cells(zone_index):
 				var r := Rect2(Vector2(cell) * cell_px, Vector2(cell_px, cell_px))
 				draw_rect(r, COLOR_VISION_FILL)
 				draw_rect(r.grow(-0.5), COLOR_VISION_BORDER, false, 1.0)

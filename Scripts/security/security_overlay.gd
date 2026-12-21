@@ -1,7 +1,7 @@
 class_name SecurityOverlay
 extends Node2D
 ## Visual feedback for security (S31), drawn with plain shapes until Bloque 6
-## provides art: guard state icons, watched-room tint, active-guard pulse,
+## provides art: guard state icons, watched-zone tint, active-guard pulse,
 ## "spotted" and "caught" messages, turn indicator, error count and arrows that
 ## point to guards outside the camera, cameras and motion detectors with their
 ## current and next state (S44, S45), plus a ring under the player (guards and
@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 	_screen.queue_redraw()
 
 
-## The room tint lives under the scenario tile layer so it is drawn over the
+## The zone tint lives under the scenario tile layer so it is drawn over the
 ## floor but under the player and the guards (the level is y-sorted).
 func _attach_tint_layer() -> void:
 	if _tint_layer != null and is_instance_valid(_tint_layer):
@@ -75,7 +75,7 @@ func _attach_tint_layer() -> void:
 	if scenario == null:
 		return
 	_tint_layer = Node2D.new()
-	_tint_layer.name = "SecurityRoomTint"
+	_tint_layer.name = "SecurityZoneTint"
 	_tint_layer.draw.connect(_draw_tints)
 	scenario.add_child(_tint_layer)
 
@@ -102,7 +102,7 @@ func _guards() -> Array[StalkerNpc]:
 	var result: Array[StalkerNpc] = []
 	for node in get_tree().get_nodes_in_group("npc"):
 		var guard := node as StalkerNpc
-		if guard != null and is_instance_valid(guard) and guard.current_room >= 0:
+		if guard != null and is_instance_valid(guard) and guard.current_zone >= 0:
 			result.append(guard)
 	return result
 
@@ -124,11 +124,11 @@ func _draw_tints() -> void:
 		return
 	_draw_device_tints(grid)
 	for guard in _guards():
-		var room := grid.get_room_rect(guard.current_room)
-		if room.size == Vector2i.ZERO:
+		var zone := grid.get_zone_rect(guard.current_zone)
+		if zone.size == Vector2i.ZERO:
 			continue
-		var rect := Rect2(Vector2(room.position * CasinoGrid.CELL_SIZE),
-			Vector2(room.size * CasinoGrid.CELL_SIZE))
+		var rect := Rect2(Vector2(zone.position * CasinoGrid.CELL_SIZE),
+			Vector2(zone.size * CasinoGrid.CELL_SIZE))
 		var color := _state_color(guard)
 		var alpha := TINT_ALPHA_PATROL
 		if guard.state != StalkerNpc.AIState.PATROL:
@@ -142,36 +142,42 @@ func _draw_device_tints(grid: CasinoGrid) -> void:
 	for device in GameManager.spawned_devices:
 		var camera := device as SecurityCamera
 		if camera != null:
-			_tint_room(grid, camera.room_index, COLOR_CAMERA, TINT_ALPHA_ALERT)
-			_tint_room(grid, camera.get_pan_room(), COLOR_CAMERA, TINT_ALPHA_ALERT)
-			if camera.get_next_pan_room() != camera.get_pan_room():
-				_dash_room(grid, camera.get_next_pan_room(), COLOR_CAMERA)
+			_tint_rect(_cells_to_world(grid.get_room_rect(camera.room_index)), COLOR_CAMERA,
+				TINT_ALPHA_ALERT)
+			_tint_zone(grid, camera.get_pan_zone(), COLOR_CAMERA, TINT_ALPHA_ALERT)
+			if camera.get_next_pan_zone() != camera.get_pan_zone():
+				_dash_zone(grid, camera.get_next_pan_zone(), COLOR_CAMERA)
 			continue
 		var detector := device as MotionDetector
 		if detector.is_active():
-			_tint_room(grid, detector.room_index, COLOR_DETECTOR, TINT_ALPHA_ALERT)
+			_tint_zone(grid, detector.zone_index, COLOR_DETECTOR, TINT_ALPHA_ALERT)
 		else:
-			_dash_room(grid, detector.room_index, COLOR_DETECTOR)
+			_dash_zone(grid, detector.zone_index, COLOR_DETECTOR)
 
 
-func _room_world_rect(grid: CasinoGrid, room_index: int) -> Rect2:
-	var room := grid.get_room_rect(room_index)
-	return Rect2(Vector2(room.position * CasinoGrid.CELL_SIZE),
-		Vector2(room.size * CasinoGrid.CELL_SIZE))
+func _zone_world_rect(grid: CasinoGrid, zone_index: int) -> Rect2:
+	return _cells_to_world(grid.get_zone_rect(zone_index))
 
 
-func _tint_room(grid: CasinoGrid, room_index: int, color: Color, alpha: float) -> void:
-	if room_index < 0:
-		return
-	var rect := _room_world_rect(grid, room_index)
+func _cells_to_world(cells: Rect2i) -> Rect2:
+	return Rect2(Vector2(cells.position * CasinoGrid.CELL_SIZE),
+		Vector2(cells.size * CasinoGrid.CELL_SIZE))
+
+
+func _tint_zone(grid: CasinoGrid, zone_index: int, color: Color, alpha: float) -> void:
+	if zone_index >= 0:
+		_tint_rect(_zone_world_rect(grid, zone_index), color, alpha)
+
+
+func _tint_rect(rect: Rect2, color: Color, alpha: float) -> void:
 	_tint_layer.draw_rect(rect, Color(color, alpha))
 	_tint_layer.draw_rect(rect.grow(-TINT_BORDER * 0.5), Color(color, 0.9), false, TINT_BORDER)
 
 
-func _dash_room(grid: CasinoGrid, room_index: int, color: Color) -> void:
-	if room_index < 0:
+func _dash_zone(grid: CasinoGrid, zone_index: int, color: Color) -> void:
+	if zone_index < 0:
 		return
-	var rect := _room_world_rect(grid, room_index).grow(-TINT_BORDER * 0.5)
+	var rect := _zone_world_rect(grid, zone_index).grow(-TINT_BORDER * 0.5)
 	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y),
 		rect.end, Vector2(rect.position.x, rect.end.y)]
 	for i in range(4):
@@ -181,10 +187,12 @@ func _dash_room(grid: CasinoGrid, room_index: int, color: Color) -> void:
 func _draw_devices(grid: CasinoGrid) -> void:
 	for device in GameManager.spawned_devices:
 		var pos := device.global_position
-		var room := _room_world_rect(grid, device.room_index)
-		var label_pos := Vector2(room.get_center().x, room.end.y - 16.0)
+		var area := _zone_world_rect(grid, device.zone_index)
+		var label_pos := Vector2(area.get_center().x, area.end.y - 16.0)
 		var camera := device as SecurityCamera
 		if camera != null:
+			area = _cells_to_world(grid.get_room_rect(camera.room_index))
+			label_pos = Vector2(area.get_center().x, area.end.y - 16.0)
 			_draw_camera(grid, camera, pos)
 			_draw_text(self, label_pos, tr("CAMERA"), DEVICE_LABEL_SIZE, COLOR_CAMERA, 4)
 			continue
@@ -202,13 +210,12 @@ func _draw_devices(grid: CasinoGrid) -> void:
 			DEVICE_LABEL_SIZE, Color.WHITE, 4)
 
 
-## Camera body with a lens that points to the extra room it watches.
+## Camera body with a lens that points to the extra zone it watches.
 func _draw_camera(grid: CasinoGrid, camera: SecurityCamera, pos: Vector2) -> void:
 	var dir := Vector2.DOWN
-	var pan_room := camera.get_pan_room()
-	if pan_room >= 0:
-		var own_center := grid.get_room_center(camera.room_index)
-		dir = Vector2(grid.get_room_center(pan_room) - own_center).normalized()
+	var pan_zone := camera.get_pan_zone()
+	if pan_zone >= 0:
+		dir = (grid.cell_to_world(grid.get_zone_center(pan_zone)) - pos).normalized()
 	var side := Vector2(-dir.y, dir.x)
 	draw_circle(pos, 6.0, Color.BLACK)
 	draw_circle(pos, 4.5, COLOR_CAMERA)
@@ -308,14 +315,14 @@ func _draw_reinforcement_notice(size: Vector2) -> void:
 		COLOR_INVESTIGATE if rounds > 0 else COLOR_CHASE, 6)
 
 
-## Small arrow towards the extra room a patrolling guard is watching (S41).
+## Small arrow towards the extra zone a patrolling guard is watching (S41).
 func _draw_gaze(guard: StalkerNpc) -> void:
-	var watched := guard.get_watched_rooms()
+	var watched := guard.get_watched_zones()
 	if guard.state != StalkerNpc.AIState.PATROL or watched.size() < 2:
 		return
 	var grid: CasinoGrid = GameManager.grid
-	var from := grid.cell_to_world(grid.get_room_center(guard.current_room))
-	var dir := (grid.cell_to_world(grid.get_room_center(watched[1])) - from).normalized()
+	var from := grid.cell_to_world(grid.get_zone_center(guard.current_zone))
+	var dir := (grid.cell_to_world(grid.get_zone_center(watched[1])) - from).normalized()
 	var side := Vector2(-dir.y, dir.x)
 	var tip := guard.global_position + dir * 36.0
 	draw_colored_polygon(PackedVector2Array([

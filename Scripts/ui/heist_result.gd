@@ -194,10 +194,10 @@ func _format_error_breakdown(log: RunLog) -> String:
 	for key: String in counts.keys():
 		var c := int(counts[key])
 		var total_w := float(weights[key])
-		if key == "spotted_same_room":
-			lines.append(tr("• Seen in the same room: x%d  (+%.1f)") % [c, total_w])
-		elif key == "spotted_next_room":
-			lines.append(tr("• Seen from the next room: x%d  (+%.1f)") % [c, total_w])
+		if key == "spotted_close":
+			lines.append(tr("• Seen up close: x%d  (+%.1f)") % [c, total_w])
+		elif key == "spotted_far":
+			lines.append(tr("• Seen from a distance: x%d  (+%.1f)") % [c, total_w])
 		elif key == "spotted_camera":
 			lines.append(tr("• Seen by a camera: x%d  (+%.1f)") % [c, total_w])
 		elif key == "motion_detected":

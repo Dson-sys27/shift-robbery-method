@@ -12,7 +12,7 @@ const MACHINES_PER_ROW_MIN: int = 2
 const MACHINES_PER_ROW_MAX: int = 4
 const MIN_ROOM_SIDE_FOR_MACHINES: int = 5
 const PREFERRED_ROOM_SIDE_FOR_MACHINES: int = 7
-## Guards spawn at least this many room steps away from the entrance (S43).
+## Guards spawn at least this many steps away from the entrance (S43).
 const MIN_GUARD_DISTANCE: int = 2
 const MOVES_PER_TURN: int = 3
 ## Invest stop every N days, between heists (S32).
@@ -711,13 +711,13 @@ func _spawn_npcs(day_seed: int, day: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x1B873593
 	var count := int(SecuritySchedule.for_day(day)["guards"])
-	var rooms := _pick_npc_rooms(rng, count)
-	for npc_index in range(rooms.size()):
-		var room_index := rooms[npc_index]
-		_spawn_guard(room_index, day_seed ^ (0x27D4EB2F * (npc_index + 1)))
+	var zones := _pick_npc_zones(rng, count)
+	for npc_index in range(zones.size()):
+		var zone_index := zones[npc_index]
+		_spawn_guard(zone_index, day_seed ^ (0x27D4EB2F * (npc_index + 1)))
 
 
-func _spawn_guard(room_index: int, guard_seed: int) -> StalkerNpc:
+func _spawn_guard(zone_index: int, guard_seed: int) -> StalkerNpc:
 	var npc := STALKER_NPC.instantiate() as StalkerNpc
 	get_tree().current_scene.add_child(npc)
 	# Share the y-sorting level with the player and the props.
@@ -726,27 +726,27 @@ func _spawn_guard(room_index: int, guard_seed: int) -> StalkerNpc:
 	npc.set_rng_seed(guard_seed)
 	npc.player_captured.connect(_on_player_captured)
 	npc.player_spotted.connect(player_spotted.emit)
-	npc.set_spawn_room(room_index)
+	npc.set_spawn_zone(zone_index)
 	spawned_npcs.append(npc)
 	return npc
 
 
 ## Long heists get harder: a new guard walks in through the entrance and heads to
-## the room where the player is at that moment (S46).
+## the zone where the player is at that moment (S46).
 func _spawn_reinforcement_if_due() -> void:
 	if SecuritySchedule.rounds_until_reinforcement(round_number) > 0:
 		return
-	var guard := _spawn_guard(grid.entrance_room, _day_seed ^ (0x165667B1 * round_number))
-	guard.investigate(grid.room_at_cell(grid.player_cell))
+	var guard := _spawn_guard(grid.entrance_zone, _day_seed ^ (0x165667B1 * round_number))
+	guard.investigate(grid.zone_at_cell(grid.player_cell))
 	print("[Security] Reinforcement guard arrived on round %d." % round_number)
 
 
-## Distinct rooms for the NPCs, far enough not to see the player at the start.
-func _pick_npc_rooms(rng: RandomNumberGenerator, count: int) -> Array[int]:
+## Distinct zones for the NPCs, far enough not to see the player at the start.
+func _pick_npc_zones(rng: RandomNumberGenerator, count: int) -> Array[int]:
 	var result: Array[int] = []
 	var candidates: Array[int] = []
-	for i in range(grid.room_count()):
-		if grid.find_room_path(grid.entrance_room, i).size() >= MIN_GUARD_DISTANCE:
+	for i in range(grid.zone_count()):
+		if grid.find_zone_path(grid.entrance_zone, i).size() >= MIN_GUARD_DISTANCE:
 			candidates.append(i)
 	_shuffle(candidates, rng)
 	for i in range(mini(count, candidates.size())):
@@ -754,7 +754,7 @@ func _pick_npc_rooms(rng: RandomNumberGenerator, count: int) -> Array[int]:
 	return result
 
 
-## Spawns the cameras and motion detectors of [param day], one per room and
+## Spawns the cameras and motion detectors of [param day], one per zone and
 ## never in the entrance or the exit (S43-S45).
 func _spawn_security_devices(day_seed: int, day: int) -> void:
 	var scene := get_tree().current_scene
@@ -764,47 +764,52 @@ func _spawn_security_devices(day_seed: int, day: int) -> void:
 	rng.seed = day_seed ^ 0x2545F491
 	var amounts := SecuritySchedule.for_day(day)
 	var candidates: Array[int] = []
-	for i in range(grid.room_count()):
-		if i != grid.entrance_room and i != grid.exit_room:
+	for i in range(grid.zone_count()):
+		if not grid.is_endpoint_zone(i):
 			candidates.append(i)
 	_shuffle(candidates, rng)
-	var camera_rooms: Array[int] = []
-	for room_index in candidates:
-		if camera_rooms.size() >= int(amounts["cameras"]):
+	# A camera always watches its whole room (S51): one per room, leaving a way
+	# around them, and no motion detectors under a camera.
+	var camera_zones: Array[int] = []
+	var filmed_zones: Array[int] = []
+	for zone_index in candidates:
+		if camera_zones.size() >= int(amounts["cameras"]):
 			break
-		camera_rooms.append(room_index)
-		# A camera always watches its own room, so leave a way around it.
-		if not _exit_reachable_avoiding(camera_rooms):
-			camera_rooms.pop_back()
-	var detector_rooms: Array[int] = []
-	for room_index in candidates:
-		if detector_rooms.size() >= int(amounts["detectors"]):
+		if filmed_zones.has(zone_index):
+			continue
+		var filmed := filmed_zones + grid.get_room_zones(grid.get_zone_room(zone_index))
+		if _exit_reachable_avoiding(filmed):
+			camera_zones.append(zone_index)
+			filmed_zones = filmed
+	var detector_zones: Array[int] = []
+	for zone_index in candidates:
+		if detector_zones.size() >= int(amounts["detectors"]):
 			break
-		if not camera_rooms.has(room_index):
-			detector_rooms.append(room_index)
-	for room_index in camera_rooms:
-		_spawn_device(SECURITY_CAMERA, room_index, rng)
-	for room_index in detector_rooms:
-		_spawn_device(MOTION_DETECTOR, room_index, rng)
+		if not filmed_zones.has(zone_index):
+			detector_zones.append(zone_index)
+	for zone_index in camera_zones:
+		_spawn_device(SECURITY_CAMERA, zone_index, rng)
+	for zone_index in detector_zones:
+		_spawn_device(MOTION_DETECTOR, zone_index, rng)
 
 
-func _spawn_device(device_scene: PackedScene, room_index: int, rng: RandomNumberGenerator) -> void:
+func _spawn_device(device_scene: PackedScene, zone_index: int, rng: RandomNumberGenerator) -> void:
 	var device := device_scene.instantiate() as SecurityDevice
 	get_tree().current_scene.add_child(device)
 	device.player_spotted.connect(player_spotted.emit)
-	device.setup(room_index, rng)
+	device.setup(zone_index, rng)
 	spawned_devices.append(device)
 
 
 ## True when the exit can be reached without crossing any of [param blocked].
 func _exit_reachable_avoiding(blocked: Array[int]) -> bool:
-	var visited: Dictionary = {grid.entrance_room: true}
-	var queue: Array[int] = [grid.entrance_room]
+	var visited: Dictionary = {grid.entrance_zone: true}
+	var queue: Array[int] = [grid.entrance_zone]
 	while not queue.is_empty():
 		var current: int = queue.pop_front()
-		if current == grid.exit_room:
+		if grid.get_zone_room(current) == grid.exit_room:
 			return true
-		for neighbor in grid.get_room_neighbors(current):
+		for neighbor in grid.get_zone_neighbors(current):
 			if not visited.has(neighbor) and not blocked.has(neighbor):
 				visited[neighbor] = true
 				queue.append(neighbor)
@@ -891,7 +896,7 @@ func _contains(rect: Rect2i, cell: Vector2i) -> bool:
 	return rect.has_point(cell)
 
 
-## Movement guides are kept free so every slot stays reachable after props (S41).
+## Movement guides are kept free so every slot stays reachable after props (S49).
 func _is_movement_guide(cell: Vector2i) -> bool:
 	for guide in grid.get_guides():
 		if guide == cell:
@@ -920,9 +925,9 @@ func _place_actors(day_seed: int) -> void:
 	for npc_node in spawned_npcs:
 		if not is_instance_valid(npc_node):
 			continue
-		var npc_room: int = int(npc_node.get("spawn_room"))
-		if npc_room >= 0:
-			used[grid.get_room_guide(npc_room)] = true
+		var npc_zone: int = int(npc_node.get("spawn_zone"))
+		if npc_zone >= 0:
+			used[grid.get_zone_center(npc_zone)] = true
 		if npc_node.has_method("refresh_alert_connections"):
 			npc_node.call("refresh_alert_connections")
 	# Any other interactive prop keeps its random room-cell placement.
