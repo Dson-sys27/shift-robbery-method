@@ -342,6 +342,16 @@ func get_room_rect(index: int) -> Rect2i:
 	return _room_rects[index]
 
 
+## Every cell of the interior of room [param index].
+func get_room_cells(index: int) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var rect := get_room_rect(index)
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			result.append(Vector2i(x, y))
+	return result
+
+
 ## Index of the room whose interior contains [param cell], or -1.
 func room_at_cell(cell: Vector2i) -> int:
 	for i in range(_room_rects.size()):

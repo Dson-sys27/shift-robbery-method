@@ -4,7 +4,10 @@ extends CharacterBody2D
 ## patrols near its spawn room, then walks up to a few rooms towards its target.
 ## Movement follows the same movement guides as the player: one slot centre per
 ## step, including guides inside a merged room. Vision, investigation and
-## capture still use the room containing the current guide (GDD 5.8, P77, S41).
+## capture still use the room containing the current guide (GDD 5.8, P77, S49).
+## Vision is measured in rooms (S41): the guard chases what it sees in its own
+## room and investigates what it glimpses in the connected rooms next to it. On
+## patrol it only looks ahead; once alerted it watches every connected room.
 ## Security rules (S28-S30): vision is checked after every step of the player
 ## and of each NPC; an NPC that was already chasing captures the player when it
 ## ends a step in the player's room or starts its turn there.
@@ -17,9 +20,15 @@ signal player_spotted(npc: Node2D, error_id: StringName, weight: float)
 enum AIState { PATROL, INVESTIGATE, CHASE }
 
 @export var room_step_duration := 0.27
-@export var vision_radius_cells := 5
+## Alerts further away than this many room steps are not heard (S42).
+@export var hearing_radius_rooms := 2
+## Room steps per turn while investigating or chasing (S47).
+@export var alert_steps_per_turn := 2
 @export var patrol_radius_rooms := 2
 @export var debug_path := false
+
+## How clearly the guard sees the player, from worst to best (S41).
+enum Sight { NONE, ADJACENT_ROOM, SAME_ROOM }
 
 var spawn_room := -1
 var current_room := -1
@@ -28,7 +37,9 @@ var target_room := -1
 var guide_path: Array[Vector2i] = []
 var current_cell := Vector2i.ZERO
 var state: AIState = AIState.PATROL
-var sighting_registered := false
+## Best sighting already logged in this encounter, which lasts until the guard
+## is back on patrol without seeing the player.
+var _logged_sight: Sight = Sight.NONE
 var facing := "down"
 var step_tween: Tween = null
 var _connected_props: Dictionary = {}
@@ -78,8 +89,13 @@ func set_spawn_room(room_index: int) -> void:
 	guide_path.clear()
 	target_room = -1
 	state = AIState.PATROL
-	sighting_registered = false
+	_logged_sight = Sight.NONE
 	velocity = Vector2.ZERO
+	# Start looking at a connected room, chosen from the day seed.
+	var neighbors := grid.get_room_neighbors(room_index)
+	if not neighbors.is_empty():
+		facing = _direction_to_room(neighbors[_rng.randi_range(0, neighbors.size() - 1)])
+		sprite.play("i_" + facing)
 
 
 ## Kept for compatibility: spawns on the room that contains [param cell].
@@ -119,7 +135,7 @@ func _run_turn(max_steps: int) -> void:
 		return
 	_choose_target()
 	var steps := 0
-	while steps < max_steps and not _leaving:
+	while steps < _step_budget(max_steps) and not _leaving:
 		if guide_path.is_empty():
 			break
 		var grid: CasinoGrid = GameManager.grid
@@ -152,18 +168,57 @@ func check_player() -> void:
 	if player_cell == Vector2i(-1, -1):
 		return
 	var player_room := grid.room_at_cell(player_cell)
-	if _can_see(current_cell, player_cell):
-		if not sighting_registered:
-			_register_sighting(_manhattan(current_cell, player_cell))
-			sighting_registered = true
+	var sight := get_sight_of_room(player_room)
+	if sight == Sight.NONE:
+		if state == AIState.PATROL:
+			_logged_sight = Sight.NONE
+		if state == AIState.CHASE:
+			# Lost sight: search the room the player was last seen heading to (S30).
+			state = AIState.INVESTIGATE
+			target_room = -1
+			_set_target_room(player_room)
+		return
+	if sight > _logged_sight:
+		_logged_sight = sight
+		_register_sighting(sight)
+	# A glimpse from the next room does not start a chase, so a guard can never
+	# discover and capture the player in the same turn (S28, S41).
+	if sight == Sight.SAME_ROOM:
 		state = AIState.CHASE
-		_set_target_room(player_room)
-	elif state == AIState.CHASE:
-		# Lost sight: search the room the player was last seen heading to (S30).
-		sighting_registered = false
+	elif state != AIState.CHASE:
 		state = AIState.INVESTIGATE
-		target_room = -1
-		_set_target_room(player_room)
+	_set_target_room(player_room)
+
+
+## Rooms this guard sees right now: its own first, then the connected ones (only
+## the one it is facing while on patrol). "Paso silencioso" leaves just its own
+## room (S32, S41).
+func get_watched_rooms() -> Array[int]:
+	var result: Array[int] = []
+	var grid: CasinoGrid = GameManager.grid
+	if grid == null or current_room < 0:
+		return result
+	result.append(current_room)
+	if GameManager.has_skill("paso_silencioso"):
+		return result
+	for neighbor in grid.get_room_neighbors(current_room):
+		if state != AIState.PATROL or _direction_to_room(neighbor) == facing:
+			result.append(neighbor)
+	return result
+
+
+## How well this guard sees [param room_index].
+func get_sight_of_room(room_index: int) -> Sight:
+	if room_index < 0:
+		return Sight.NONE
+	if room_index == current_room:
+		return Sight.SAME_ROOM
+	return Sight.ADJACENT_ROOM if get_watched_rooms().has(room_index) else Sight.NONE
+
+
+## Alerted guards move slower than the player, so running away can work (S47).
+func _step_budget(max_steps: int) -> int:
+	return max_steps if state == AIState.PATROL else mini(max_steps, alert_steps_per_turn)
 
 
 ## True when this NPC is chasing and shares the player's room.
@@ -228,14 +283,26 @@ func _rooms_within(grid: CasinoGrid, origin: int, radius: int) -> Array[int]:
 
 
 func _on_alert_emitted(cell: Vector2i) -> void:
-	if state == AIState.CHASE:
-		return
 	var grid: CasinoGrid = GameManager.grid
-	if grid == null:
+	if grid != null:
+		hear_alert(grid.room_at_cell(cell))
+
+
+## Sends this guard to [param room_index] if the alert is close enough (S42).
+## TODO: noise rules are not confirmed (P79 / S42).
+func hear_alert(room_index: int) -> void:
+	var grid: CasinoGrid = GameManager.grid
+	if state == AIState.CHASE or grid == null or room_index < 0:
 		return
-	var room_index := grid.room_at_cell(cell)
-	if room_index < 0:
-		return
+	if room_index != current_room:
+		var steps := grid.find_room_path(current_room, room_index).size()
+		if steps == 0 or steps > hearing_radius_rooms:
+			return
+	investigate(room_index)
+
+
+## Walks to [param room_index] to search it, whatever the distance.
+func investigate(room_index: int) -> void:
 	_set_target_room(room_index)
 	state = AIState.INVESTIGATE
 
@@ -262,32 +329,17 @@ func _finish_turn() -> void:
 		target_room = -1
 
 
-func _can_see(from: Vector2i, to: Vector2i) -> bool:
-	var grid: CasinoGrid = GameManager.grid
-	var radius := vision_radius_cells
-	# "Paso silencioso" shortens guard sight for one day (S32).
-	if GameManager.has_skill("paso_silencioso"):
-		radius = maxi(radius - 1, 0)
-	if _manhattan(from, to) > radius:
-		return false
-	return grid.has_line_of_sight(from, to)
-
-
-func _register_sighting(distance: int) -> void:
-	if distance > 3:
-		# Warning only (S10): no zero-weight entry in the run log.
-		if debug_path:
-			print("Sighting warning at %d cells" % distance)
-		return
-	var id := StringName("spotted_d1")
+## Logs an error whose weight depends on how close the sighting is.
+## TODO: P77/P95 - S9/S41: error weights are not confirmed.
+func _register_sighting(sight: Sight) -> void:
+	var id := &"spotted_same_room"
 	var weight := 1.0
-	if distance > 1:
-		id = StringName("spotted_d2_3")
+	if sight == Sight.ADJACENT_ROOM:
+		id = &"spotted_next_room"
 		weight = 0.4
 	RunManager.run_log.add_error(id, weight)
 	player_spotted.emit(self, id, weight)
 	print("[Security] %s spotted the player (%s)." % [name, id])
-	# TODO: P77/P78/P95 - S9/S10: error weight and capture rules are not confirmed.
 
 
 ## Animates one guide step and waits for it to finish.
@@ -318,11 +370,11 @@ func _cancel_step() -> void:
 	velocity = Vector2.ZERO
 
 
+func _direction_to_room(room_index: int) -> String:
+	return _direction_name(GameManager.grid.get_room_center(room_index) - current_cell)
+
+
 func _direction_name(direction: Vector2i) -> String:
 	if absi(direction.x) >= absi(direction.y):
 		return "right" if direction.x >= 0 else "left"
 	return "down" if direction.y >= 0 else "up"
-
-
-func _manhattan(a: Vector2i, b: Vector2i) -> int:
-	return absi(a.x - b.x) + absi(a.y - b.y)
