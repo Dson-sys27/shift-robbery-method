@@ -15,11 +15,14 @@ var _title_label: Label = null
 var _phase_sub_label: Label = null
 var _recap_label: Label = null
 var _funds_label: Label = null
+var _intel_panel: PanelContainer = null
+var _intel_label: Label = null
 var _offers_header_label: Label = null
 var _loadout_header_label: Label = null
 var _loadout_slots_box: HBoxContainer = null
 var _next_button: Button = null
 var _buy_sfx: AudioStreamPlayer = null
+var _sparks: Array[Dictionary] = []
 var _time: float = 0.0
 
 @onready var _music_player: AudioStreamPlayer = $ShopMusic
@@ -28,6 +31,7 @@ var _time: float = 0.0
 func _ready() -> void:
 	if get_tree().paused:
 		get_tree().paused = false
+	_init_sparks()
 	var visit_seed := 0
 	if RunManager.run_seed != 0:
 		visit_seed = RunManager.run_seed ^ (maxi(RunManager.day, 1) * 0x517CC1B7)
@@ -64,7 +68,26 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	for sp in _sparks:
+		var ny := float(sp["y"]) - float(sp["speed"]) * delta
+		if ny < -0.02:
+			ny = 1.02
+		sp["y"] = ny
 	queue_redraw()
+
+
+func _init_sparks() -> void:
+	_sparks.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0xB1AC4047
+	for i in range(18):
+		_sparks.append({
+			"x": rng.randf(),
+			"y": rng.randf(),
+			"speed": rng.randf_range(0.012, 0.032),
+			"size": float(rng.randi_range(2, 3)),
+			"phase": rng.randf() * TAU,
+		})
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -77,32 +100,58 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var s := size
-	draw_rect(Rect2(Vector2.ZERO, s), Color(0.045, 0.04, 0.065, 1.0))
+	# Dark-amber noir vertical gradient
+	var bands := 10
+	var top_col := Color(0.035, 0.030, 0.052, 1.0)
+	var mid_col := Color(0.068, 0.052, 0.078, 1.0)
+	var bot_col := Color(0.030, 0.026, 0.044, 1.0)
+	for i in range(bands):
+		var t0 := float(i) / float(bands)
+		var t_mid := (float(i) + 0.5) / float(bands)
+		var col := top_col.lerp(mid_col, t_mid * 2.0) if t_mid < 0.5 else mid_col.lerp(bot_col, (t_mid - 0.5) * 2.0)
+		draw_rect(Rect2(0.0, t0 * s.y, s.x, (s.y / float(bands)) + 1.0), col)
 
 	var step := 36.0
 	var drift := fmod(_time * 6.0, step)
-	var grid_col := Color(0.45, 0.34, 0.14, 0.1)
+	var grid_col := Color(0.45, 0.34, 0.14, 0.10)
+	var cross_col := Color(0.95, 0.76, 0.24, 0.16)
+	var col_idx := 0
 	var x := -step + drift
 	while x < s.x + step:
 		draw_line(Vector2(x, 0), Vector2(x, s.y), grid_col, 1.0)
+		if col_idx % 3 == 0:
+			var row_idx := 0
+			var y_c := -step + drift * 0.5
+			while y_c < s.y + step:
+				if row_idx % 3 == 0:
+					draw_line(Vector2(x - 4.0, y_c), Vector2(x + 4.0, y_c), cross_col, 1.0)
+					draw_line(Vector2(x, y_c - 4.0), Vector2(x, y_c + 4.0), cross_col, 1.0)
+				y_c += step
+				row_idx += 1
 		x += step
+		col_idx += 1
 	var y := -step + drift * 0.5
 	while y < s.y + step:
 		draw_line(Vector2(0, y), Vector2(s.x, y), grid_col, 1.0)
 		y += step
 
-	var lamp_origin := Vector2(s.x * 0.5, -40.0)
-	var cone := PackedVector2Array([
-		lamp_origin,
-		Vector2(s.x * 0.12, s.y + 30.0),
-		Vector2(s.x * 0.88, s.y + 30.0),
-	])
-	draw_colored_polygon(cone, Color(1.0, 0.8, 0.28, 0.045))
+	# Soft double-layered warm overhead lamp cone
+	var lamp_origin := Vector2(s.x * 0.5, -42.0)
+	draw_colored_polygon(PackedVector2Array([lamp_origin, Vector2(s.x * 0.08, s.y + 30.0), Vector2(s.x * 0.92, s.y + 30.0)]), Color(1.0, 0.78, 0.26, 0.026))
+	draw_colored_polygon(PackedVector2Array([lamp_origin, Vector2(s.x * 0.28, s.y + 30.0), Vector2(s.x * 0.72, s.y + 30.0)]), Color(1.0, 0.84, 0.34, 0.036))
+
+	# Subtle floating gold dust motes
+	for sp in _sparks:
+		var px: float = float(sp["x"]) * s.x
+		var py: float = float(sp["y"]) * s.y
+		var sz: float = float(sp["size"])
+		var alpha := 0.18 + 0.26 * sin(_time * 2.0 + float(sp["phase"]))
+		draw_rect(Rect2(px, py, sz, sz), Color(1.0, 0.82, 0.28, alpha))
 
 	var pad := 12.0
-	var br := 24.0
+	var br := 26.0
 	draw_rect(Rect2(pad, pad, s.x - pad * 2.0, s.y - pad * 2.0), Color(0.55, 0.44, 0.18, 0.32), false, 1.5)
-	var c := Color(1.0, 0.82, 0.26, 0.78)
+	var c := Color(1.0, 0.82, 0.26, 0.82)
 	draw_line(Vector2(pad, pad), Vector2(pad + br, pad), c, 3.0)
 	draw_line(Vector2(pad, pad), Vector2(pad, pad + br), c, 3.0)
 	draw_line(Vector2(s.x - pad, pad), Vector2(s.x - pad - br, pad), c, 3.0)
@@ -189,6 +238,17 @@ func _build_ui() -> void:
 	_funds_label = UiSettings.make_label("", 20, UiSettings.ACCENT_GOLD, 4)
 	wallet_hbox.add_child(_funds_label)
 
+	# --- 1b. Tomorrow's Heist Intel Strip ---
+	_intel_panel = PanelContainer.new()
+	_intel_panel.add_theme_stylebox_override(
+		"panel",
+		UiSettings.make_panel_style(Color(0.05, 0.10, 0.16, 0.94), Color(0.28, 0.82, 0.96, 0.72), 14, 6, 3))
+	root_vbox.add_child(_intel_panel)
+
+	_intel_label = UiSettings.make_label("", 14, UiSettings.ACCENT_CYAN, 3)
+	_intel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_intel_panel.add_child(_intel_label)
+
 	# --- 2. Offers Section Header ---
 	_offers_header_label = UiSettings.make_label("", 15, Color(0.9, 0.84, 0.66), 3)
 	_offers_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -230,17 +290,29 @@ func _build_ui() -> void:
 		art_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		art_frame.add_child(art_holder)
 
-		var art_tex := _make_icon(perk_data.icono, Vector2(78, 96))
-		art_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
-		art_tex.offset_bottom = -22
+		var art_tex := _make_icon(perk_data.icono, Vector2(84, 84))
+		art_tex.set_anchors_preset(Control.PRESET_CENTER)
+		art_tex.offset_left = -42
+		art_tex.offset_right = 42
+		art_tex.offset_top = -54
+		art_tex.offset_bottom = 30
 		art_holder.add_child(art_tex)
 
-		var badge_lbl := UiSettings.make_display_label("", 18, UiSettings.ACCENT_CYAN, 4)
-		badge_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		badge_lbl.offset_top = -24
+		var badge_pill := PanelContainer.new()
+		badge_pill.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		badge_pill.offset_left = 18
+		badge_pill.offset_right = -18
+		badge_pill.offset_top = -28
+		badge_pill.offset_bottom = -2
+		badge_pill.add_theme_stylebox_override(
+			"panel",
+			UiSettings.make_panel_style(Color(0.06, 0.12, 0.19, 0.95), Color(0.28, 0.86, 1.0, 0.62), 8, 2, 2))
+		art_holder.add_child(badge_pill)
+
+		var badge_lbl := UiSettings.make_display_label("", 18, UiSettings.ACCENT_CYAN, 3)
 		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		art_holder.add_child(badge_lbl)
+		badge_pill.add_child(badge_lbl)
 
 		var name_lbl := UiSettings.make_label("", 18, UiSettings.ACCENT_GOLD, 4)
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -256,6 +328,16 @@ func _build_ui() -> void:
 		buy_btn.custom_minimum_size = Vector2(0, 42)
 		var idx := i
 		buy_btn.pressed.connect(func() -> void: buy_offer(idx))
+		buy_btn.mouse_entered.connect(func() -> void:
+			if not buy_btn.disabled:
+				card.add_theme_stylebox_override(
+					"panel",
+					UiSettings.make_panel_style(Color(0.08, 0.11, 0.17, 0.98), UiSettings.ACCENT_GREEN, 16, 14, 5)))
+		buy_btn.mouse_exited.connect(func() -> void:
+			if not buy_btn.disabled:
+				card.add_theme_stylebox_override(
+					"panel",
+					UiSettings.make_panel_style(Color(0.06, 0.08, 0.13, 0.95), UiSettings.ACCENT_GOLD, 16, 14, 5)))
 		c_vbox.add_child(buy_btn)
 
 		_card_widgets.append({
@@ -317,10 +399,12 @@ func _refresh_all() -> void:
 		return
 	var day := maxi(RunManager.day, 1)
 	var total := maxi(RunManager.total_days, day)
-	var is_last_day := RunManager.total_days > 0 and RunManager.day >= RunManager.total_days
+	var is_last_day := not RunManager.endless_mode and RunManager.total_days > 0 and RunManager.day >= RunManager.total_days
 
 	_title_label.text = tr("BLACK MARKET")
-	if is_last_day:
+	if RunManager.endless_mode:
+		_phase_sub_label.text = tr("INVEST PHASE  ·  DAY %d (ENDLESS)") % day
+	elif is_last_day:
 		_phase_sub_label.text = tr("INVEST PHASE  ·  FINAL DAY %d / %d") % [day, total]
 	else:
 		_phase_sub_label.text = tr("INVEST PHASE  ·  DAY %d / %d") % [day, total]
@@ -328,6 +412,19 @@ func _refresh_all() -> void:
 	var log := RunManager.run_log
 	_recap_label.text = tr("LAST HEIST: +$%d  ·  ERRORS: %d") % [log.stolen_value, log.errors.size()]
 	_funds_label.text = tr("AVAILABLE FUNDS: $%d") % RunManager.money
+	if _intel_panel != null and _intel_label != null:
+		var show_intel := RunManager.endless_mode or RunManager.total_days <= 0 or RunManager.day < RunManager.total_days
+		_intel_panel.visible = show_intel
+		if show_intel:
+			var next_day := day + 1
+			var sched := SecuritySchedule.for_day(next_day)
+			_intel_label.text = tr("NEXT HEIST · DAY %d  —  ROOMS: %d  ·  GUARDS: %d  ·  CAMERAS: %d  ·  DETECTORS: %d") % [
+				next_day,
+				GameManager.get_rooms_for_day(next_day),
+				int(sched["guards"]),
+				int(sched["cameras"]),
+				int(sched["detectors"]),
+			]
 	_offers_header_label.text = tr("DAILY BLACK-MARKET OFFERS  (3 RANDOM TACTICAL GADGETS)")
 	_loadout_header_label.text = tr("EQUIPPED GADGETS FOR HEIST  (%d / %d SLOTS  ·  USE WITH [1]-[3])") % [
 		GameManager.inventory.size(), GameManager.MAX_INVENTORY_SLOTS]
@@ -353,12 +450,20 @@ func _refresh_all() -> void:
 		if bought:
 			btn.text = tr("ACQUIRED")
 			btn.disabled = true
+			btn.add_theme_stylebox_override(
+				"disabled",
+				UiSettings.make_button_style(Color(0.09, 0.28, 0.16, 0.9), UiSettings.ACCENT_GREEN, 14, 7, 4, 3))
+			btn.add_theme_color_override("font_disabled_color", UiSettings.ACCENT_GREEN)
 			card.add_theme_stylebox_override(
 				"panel",
 				UiSettings.make_panel_style(Color(0.07, 0.14, 0.11, 0.96), UiSettings.ACCENT_GREEN, 16, 14, 5))
 		elif bag_full:
 			btn.text = tr("LOADOUT FULL (3/3)")
 			btn.disabled = true
+			btn.add_theme_stylebox_override(
+				"disabled",
+				UiSettings.make_button_style(Color(0.22, 0.16, 0.06, 0.88), Color(0.92, 0.72, 0.22, 0.7), 14, 7, 4, 3))
+			btn.add_theme_color_override("font_disabled_color", UiSettings.ACCENT_GOLD)
 			card.add_theme_stylebox_override(
 				"panel",
 				UiSettings.make_panel_style(Color(0.06, 0.08, 0.13, 0.95), UiSettings.PANEL_BORDER, 16, 14, 5))
@@ -377,9 +482,13 @@ func _refresh_all() -> void:
 		else:
 			btn.text = tr("NO FUNDS ($%d)") % perk.precio
 			btn.disabled = true
+			btn.add_theme_stylebox_override(
+				"disabled",
+				UiSettings.make_button_style(Color(0.18, 0.08, 0.09, 0.88), Color(0.68, 0.26, 0.26, 0.65), 14, 7, 4, 3))
+			btn.add_theme_color_override("font_disabled_color", Color(0.95, 0.56, 0.54))
 			card.add_theme_stylebox_override(
 				"panel",
-				UiSettings.make_panel_style(Color(0.06, 0.08, 0.13, 0.95), UiSettings.PANEL_BORDER, 16, 14, 5))
+				UiSettings.make_panel_style(Color(0.06, 0.08, 0.13, 0.95), Color(0.45, 0.24, 0.26, 0.72), 16, 14, 5))
 
 	_rebuild_loadout_rack()
 	_next_button.text = tr("FINISH STREAK [SPACE]") if is_last_day else tr("NEXT DAY [SPACE]")

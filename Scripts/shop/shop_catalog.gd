@@ -7,26 +7,23 @@ extends RefCounted
 const ICON_CAMERA: Texture2D = preload("res://Textures/Security/cameraSprite.png")
 const ICON_PICK: Texture2D = preload("res://Textures/Icons/icon_hook_pick.png")
 const ICON_WRENCH: Texture2D = preload("res://Textures/Icons/icon_tension_wrench.png")
-const ICON_ARCH: Texture2D = preload("res://Textures/Security/metal_detector_arch.png")
+const ICON_EMP: Texture2D = preload("res://Textures/Icons/icon_emp.png")
 const ICON_BOMB: Texture2D = preload("res://Textures/Icons/icon_bomb.png")
 const ICON_ADRENALINE: Texture2D = preload("res://Textures/Icons/icon_adrenalina.png")
 const ICON_MAGNET: Texture2D = preload("res://Textures/Icons/icon_magnet.png")
 const ICON_BRUSH: Texture2D = preload("res://Textures/Icons/icon_brush.png")
+const ICON_DECOY: Texture2D = preload("res://Textures/Icons/icon_senuelo.png")
 const SHEET_DARDO: Texture2D = preload("res://Textures/Icons/icon_dardo.png")
-const SHEET_POTS: Texture2D = preload("res://Textures/Breakable/breakable pots.png")
 
 ## Tight square crop around the standalone dart sprite (row 5, col 0 of icon_dardo.png).
 const REGION_SOLO_DART := Rect2(6.0, 704.0, 18.0, 18.0)
-## Tight square crop around the intact small clay pot (top row of breakable pots.png).
-const REGION_SMALL_POT := Rect2(95.0, 0.0, 18.0, 18.0)
 
 static var _dart_atlas: AtlasTexture = null
-static var _small_pot_atlas: AtlasTexture = null
 
 const ITEM_SPECS: Array[Dictionary] = [
 	{
 		"id": "inhibidor_camara",
-		"price": 650,
+		"price": 600,
 		"name_key": "ITEM_CAM_JAMMER_NAME",
 		"desc_key": "ITEM_CAM_JAMMER_DESC",
 		"badge_key": "BADGE_CAM_OFF",
@@ -34,7 +31,7 @@ const ITEM_SPECS: Array[Dictionary] = [
 	},
 	{
 		"id": "abrecajas_silencioso",
-		"price": 950,
+		"price": 900,
 		"name_key": "ITEM_SAFE_CRACKER_NAME",
 		"desc_key": "ITEM_SAFE_CRACKER_DESC",
 		"badge_key": "BADGE_SAFE_SILENT",
@@ -42,7 +39,7 @@ const ITEM_SPECS: Array[Dictionary] = [
 	},
 	{
 		"id": "cortacircuitos_arco",
-		"price": 550,
+		"price": 450,
 		"name_key": "ITEM_ARCH_BYPASS_NAME",
 		"desc_key": "ITEM_ARCH_BYPASS_DESC",
 		"badge_key": "BADGE_ARCH_OFF",
@@ -50,7 +47,7 @@ const ITEM_SPECS: Array[Dictionary] = [
 	},
 	{
 		"id": "dardo_sedante",
-		"price": 900,
+		"price": 850,
 		"name_key": "ITEM_TRANQ_DART_NAME",
 		"desc_key": "ITEM_TRANQ_DART_DESC",
 		"badge_key": "BADGE_STUN_2T",
@@ -58,15 +55,15 @@ const ITEM_SPECS: Array[Dictionary] = [
 	},
 	{
 		"id": "senuelo_sonoro",
-		"price": 500,
+		"price": 400,
 		"name_key": "ITEM_NOISE_DECOY_NAME",
 		"desc_key": "ITEM_NOISE_DECOY_DESC",
 		"badge_key": "BADGE_DECOY",
-		"atlas_kind": "small_pot",
+		"icon": ICON_DECOY,
 	},
 	{
 		"id": "bomba_humo",
-		"price": 750,
+		"price": 700,
 		"name_key": "ITEM_SMOKE_BOMB_NAME",
 		"desc_key": "ITEM_SMOKE_BOMB_DESC",
 		"badge_key": "BADGE_SMOKE_1T",
@@ -74,7 +71,7 @@ const ITEM_SPECS: Array[Dictionary] = [
 	},
 	{
 		"id": "adrenalina",
-		"price": 600,
+		"price": 500,
 		"name_key": "ITEM_ADRENALINE_NAME",
 		"desc_key": "ITEM_ADRENALINE_DESC",
 		"badge_key": "BADGE_PLUS_3_MOVES",
@@ -82,15 +79,15 @@ const ITEM_SPECS: Array[Dictionary] = [
 	},
 	{
 		"id": "pulso_emp",
-		"price": 1100,
+		"price": 1050,
 		"name_key": "ITEM_EMP_PULSE_NAME",
 		"desc_key": "ITEM_EMP_PULSE_DESC",
 		"badge_key": "BADGE_EMP_2T",
-		"icon": ICON_ARCH,
+		"icon": ICON_EMP,
 	},
 	{
 		"id": "iman_botin",
-		"price": 700,
+		"price": 650,
 		"name_key": "ITEM_LOOT_MAGNET_NAME",
 		"desc_key": "ITEM_LOOT_MAGNET_DESC",
 		"badge_key": "BADGE_AUTO_GOLD",
@@ -98,7 +95,7 @@ const ITEM_SPECS: Array[Dictionary] = [
 	},
 	{
 		"id": "borrador_pistas",
-		"price": 650,
+		"price": 500,
 		"name_key": "ITEM_TRACE_ERASER_NAME",
 		"desc_key": "ITEM_TRACE_ERASER_DESC",
 		"badge_key": "BADGE_CLEAN_2",
@@ -171,12 +168,6 @@ static func _resolve_icon(spec: Dictionary) -> Texture2D:
 			_dart_atlas.atlas = SHEET_DARDO
 			_dart_atlas.region = REGION_SOLO_DART
 		return _dart_atlas
-	if kind == "small_pot":
-		if _small_pot_atlas == null:
-			_small_pot_atlas = AtlasTexture.new()
-			_small_pot_atlas.atlas = SHEET_POTS
-			_small_pot_atlas.region = REGION_SMALL_POT
-		return _small_pot_atlas
 	return spec.get("icon", null) as Texture2D
 
 

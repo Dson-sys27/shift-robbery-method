@@ -11,6 +11,7 @@ var _haul_label: Label = null
 var _days_label: Label = null
 var _best_label: Label = null
 var _seed_label: Label = null
+var _endless_button: Button = null
 var _play_again_button: Button = null
 var _menu_button: Button = null
 
@@ -26,7 +27,7 @@ func _ready() -> void:
 	if get_tree().paused:
 		get_tree().paused = false
 	var best_before := HighScore.get_best_money()
-	_final_money = maxi(RunManager.money, GameManager.total_bounty)
+	_final_money = RunManager.money if RunManager.total_days > 0 else GameManager.total_bounty
 	_completed_days = maxi(RunManager.day, 1)
 	_total_days = maxi(RunManager.total_days, _completed_days)
 	_saved_seed = RunManager.run_seed
@@ -44,11 +45,50 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var rect_size := size
-	draw_rect(Rect2(Vector2.ZERO, rect_size), Color(0.04, 0.07, 0.08, 1.0))
+	var s := size
+	var bands := 10
+	var top_col := Color(0.025, 0.052, 0.058, 1.0)
+	var mid_col := Color(0.045, 0.095, 0.098, 1.0)
+	var bot_col := Color(0.022, 0.046, 0.052, 1.0)
+	for i in range(bands):
+		var t0 := float(i) / float(bands)
+		var t_mid := (float(i) + 0.5) / float(bands)
+		var col := top_col.lerp(mid_col, t_mid * 2.0) if t_mid < 0.5 else mid_col.lerp(bot_col, (t_mid - 0.5) * 2.0)
+		draw_rect(Rect2(0.0, t0 * s.y, s.x, (s.y / float(bands)) + 1.0), col)
+
+	var step := 36.0
+	var drift := fmod(_time * 6.0, step)
+	var grid_col := Color(0.24, 0.62, 0.44, 0.12)
+	var x := -step + drift
+	while x < s.x + step:
+		draw_line(Vector2(x, 0), Vector2(x, s.y), grid_col, 1.0)
+		x += step
+	var y := -step + drift * 0.5
+	while y < s.y + step:
+		draw_line(Vector2(0, y), Vector2(s.x, y), grid_col, 1.0)
+		y += step
+
+	var sweep := sin(_time * 0.58) * 0.22
+	var origin1 := Vector2(s.x * 0.16, -30.0)
+	var aim1 := Vector2(s.x * (0.48 + sweep), s.y + 40.0)
+	draw_colored_polygon(PackedVector2Array([origin1, aim1 + Vector2(-150.0, 0.0), aim1 + Vector2(150.0, 0.0)]), Color(1.0, 0.82, 0.26, 0.052))
+	var origin2 := Vector2(s.x * 0.84, -30.0)
+	var aim2 := Vector2(s.x * (0.52 - sweep), s.y + 40.0)
+	draw_colored_polygon(PackedVector2Array([origin2, aim2 + Vector2(-150.0, 0.0), aim2 + Vector2(150.0, 0.0)]), Color(0.32, 0.98, 0.56, 0.044))
+
+	var pad := 12.0
+	var br := 28.0
 	var pulse := 0.5 + 0.5 * sin(_time * 3.0)
-	var border_col := Color(1.0, 0.82, 0.25, 0.35 + 0.2 * pulse)
-	draw_rect(Rect2(12, 12, rect_size.x - 24, rect_size.y - 24), border_col, false, 3.0)
+	draw_rect(Rect2(pad, pad, s.x - pad * 2.0, s.y - pad * 2.0), Color(1.0, 0.82, 0.25, 0.28 + 0.18 * pulse), false, 1.5)
+	var c := Color(1.0, 0.84, 0.28, 0.78 + 0.18 * pulse)
+	draw_line(Vector2(pad, pad), Vector2(pad + br, pad), c, 3.0)
+	draw_line(Vector2(pad, pad), Vector2(pad, pad + br), c, 3.0)
+	draw_line(Vector2(s.x - pad, pad), Vector2(s.x - pad - br, pad), c, 3.0)
+	draw_line(Vector2(s.x - pad, pad), Vector2(s.x - pad, pad + br), c, 3.0)
+	draw_line(Vector2(pad, s.y - pad), Vector2(pad + br, s.y - pad), c, 3.0)
+	draw_line(Vector2(pad, s.y - pad), Vector2(pad, s.y - pad - br), c, 3.0)
+	draw_line(Vector2(s.x - pad, s.y - pad), Vector2(s.x - pad - br, s.y - pad), c, 3.0)
+	draw_line(Vector2(s.x - pad, s.y - pad), Vector2(s.x - pad, s.y - pad - br), c, 3.0)
 
 
 func _build_ui() -> void:
@@ -119,14 +159,27 @@ func _build_ui() -> void:
 	btn_box.add_theme_constant_override("separation", 8)
 	vbox.add_child(btn_box)
 
+	_endless_button = UiSettings.make_button(
+		"",
+		19,
+		Color(0.14, 0.24, 0.34, 0.98),
+		Color(0.20, 0.34, 0.48, 0.99),
+		UiSettings.ACCENT_GOLD,
+		6)
+	_endless_button.custom_minimum_size = Vector2(0, 48)
+	_endless_button.pressed.connect(func() -> void:
+		UiSettings.play_confirm()
+		RunManager.continue_endless())
+	btn_box.add_child(_endless_button)
+
 	_play_again_button = UiSettings.make_button(
 		"",
-		20,
+		19,
 		Color(0.11, 0.46, 0.24, 0.98),
 		Color(0.16, 0.62, 0.33, 0.99),
 		UiSettings.ACCENT_GREEN,
 		6)
-	_play_again_button.custom_minimum_size = Vector2(0, 48)
+	_play_again_button.custom_minimum_size = Vector2(0, 46)
 	_play_again_button.pressed.connect(func() -> void:
 		UiSettings.play_confirm()
 		RunManager.start_run(0))
@@ -156,6 +209,7 @@ func _refresh_texts() -> void:
 	if _saved_seed != 0:
 		_seed_label.text = tr("RUN SEED: %d") % _saved_seed
 
+	_endless_button.text = tr("CONTINUE ENDLESS (DAY 16+)")
 	_play_again_button.text = tr("PLAY AGAIN")
 	_menu_button.text = tr("MAIN MENU")
 

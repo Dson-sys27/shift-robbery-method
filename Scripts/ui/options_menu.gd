@@ -81,6 +81,11 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override("separation", 14)
 	card.add_child(vbox)
 
+	var top_bar := ColorRect.new()
+	top_bar.custom_minimum_size = Vector2(0, 2)
+	top_bar.color = Color(0.28, 0.92, 1.0, 0.55)
+	vbox.add_child(top_bar)
+
 	_title_label = UiSettings.make_display_label("", 38, UiSettings.ACCENT_CYAN, 6)
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_title_label)

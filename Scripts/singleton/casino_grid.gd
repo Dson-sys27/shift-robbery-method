@@ -521,15 +521,38 @@ func _connect_rooms(rng: RandomNumberGenerator) -> void:
 		visited[edge.y] = true
 		_register_edge(edge.x, edge.y, edges, degrees)
 		_add_frontier(edge.y, visited, frontier, edges)
-	# A few extra corridors between rooms that already share a side.
+	# Pass 1: reduce dead ends by linking degree<=1 rooms to a touching neighbor (S61).
+	var room_order: Array[int] = []
+	for i in range(count):
+		room_order.append(i)
+	_shuffle(room_order, rng)
+	for a in room_order:
+		if degrees[a] > 1:
+			continue
+		var best_b := -1
+		var best_deg := INF
+		for b in range(count):
+			if a == b:
+				continue
+			var key := Vector2i(mini(a, b), maxi(a, b))
+			if edges.has(key) or degrees[b] >= 4:
+				continue
+			if _adjacent_slot_contact(a, b).is_empty():
+				continue
+			if degrees[b] < best_deg:
+				best_deg = degrees[b]
+				best_b = b
+		if best_b >= 0:
+			_register_edge(a, best_b, edges, degrees)
+	# Pass 2: extra flanking loops across ALL touching sides, including merged rooms (S61).
 	for a in range(count):
 		for b in range(a + 1, count):
 			var key := Vector2i(mini(a, b), maxi(a, b))
 			if edges.has(key) or degrees[a] >= 4 or degrees[b] >= 4:
 				continue
-			if not _are_slots_adjacent(_room_slots[a], _room_slots[b]):
+			if _adjacent_slot_contact(a, b).is_empty():
 				continue
-			if rng.randf() < 0.3:
+			if rng.randf() < 0.60:
 				_register_edge(a, b, edges, degrees)
 	for key in edges.keys():
 		_carve_corridor(int(key.x), int(key.y))

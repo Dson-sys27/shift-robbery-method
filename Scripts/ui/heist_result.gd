@@ -11,6 +11,7 @@ const COIN_ICON: Texture2D = preload("res://Textures/Icons/icon_coin_purse.png")
 var _title_label: Label = null
 var _subtitle_label: Label = null
 var _loot_label: Label = null
+var _penalty_label: Label = null
 var _total_label: Label = null
 var _sec_header_label: Label = null
 var _sec_summary_label: Label = null
@@ -80,6 +81,11 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override("separation", 12)
 	card.add_child(vbox)
 
+	var top_bar := ColorRect.new()
+	top_bar.custom_minimum_size = Vector2(0, 2)
+	top_bar.color = Color(0.32, 0.98, 0.54, 0.60)
+	vbox.add_child(top_bar)
+
 	_title_label = UiSettings.make_display_label("", 44, UiSettings.ACCENT_GREEN, 6)
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_title_label)
@@ -113,6 +119,10 @@ func _build_ui() -> void:
 
 	_loot_label = UiSettings.make_label("", 20, UiSettings.ACCENT_GOLD, 4)
 	money_vbox.add_child(_loot_label)
+
+	_penalty_label = UiSettings.make_label("", 15, UiSettings.ACCENT_RED, 3)
+	_penalty_label.visible = false
+	money_vbox.add_child(_penalty_label)
 
 	_total_label = UiSettings.make_label("", 16, Color(0.88, 0.92, 0.96), 3)
 	money_vbox.add_child(_total_label)
@@ -157,17 +167,25 @@ func _refresh_texts() -> void:
 	if _title_label == null:
 		return
 	_title_label.text = tr("HEIST ESCAPED!")
-	if RunManager.total_days > 0:
+	if RunManager.endless_mode:
+		_subtitle_label.text = tr("DAY %d (ENDLESS)  ·  VERDICT: SUCCESS") % _last_day
+	elif RunManager.total_days > 0:
 		_subtitle_label.text = tr("DAY %d / %d  ·  VERDICT: SUCCESS") % [_last_day, RunManager.total_days]
 	else:
 		_subtitle_label.text = tr("DAY %d  ·  VERDICT: SUCCESS") % _last_day
 
-	_loot_label.text = tr("LOOT STOLEN TODAY: +$%d") % _last_loot
+	if _last_log != null and _last_log.error_penalty_amount() > 0:
+		_loot_label.text = tr("NET BANKED TODAY: +$%d  (GROSS: $%d)") % [_last_log.net_stolen_value(), _last_log.stolen_value]
+		_penalty_label.text = tr("SECURITY PENALTY (-%d%%): -$%d") % [_last_log.error_penalty_percent(), _last_log.error_penalty_amount()]
+		_penalty_label.visible = true
+	else:
+		_loot_label.text = tr("LOOT STOLEN TODAY: +$%d") % _last_loot
+		_penalty_label.visible = false
 	_total_label.text = tr("ACCUMULATED RUN TOTAL: $%d") % _last_total
 	_sec_header_label.text = tr("SECURITY REPORT")
 
 	if _last_log == null or _last_log.errors.is_empty():
-		_sec_summary_label.text = tr("CLEAN GETAWAY — 0 ERRORS (GHOST)")
+		_sec_summary_label.text = tr("CLEAN GETAWAY — 0% PENALTY (GHOST)")
 		_sec_summary_label.add_theme_color_override("font_color", UiSettings.ACCENT_GREEN)
 		_sec_details_label.text = ""
 		_sec_details_label.visible = false
@@ -179,7 +197,10 @@ func _refresh_texts() -> void:
 		_sec_details_label.text = _format_error_breakdown(_last_log)
 		_sec_details_label.visible = true
 
-	_continue_button.text = tr("CONTINUE [SPACE]")
+	if not RunManager.endless_mode and RunManager.total_days > 0 and _last_day >= RunManager.total_days:
+		_continue_button.text = tr("FINISH STREAK [SPACE]")
+	else:
+		_continue_button.text = tr("CONTINUE [SPACE]")
 
 
 func _format_error_breakdown(log: RunLog) -> String:

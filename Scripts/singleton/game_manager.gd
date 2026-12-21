@@ -5,8 +5,9 @@ extends Node
 
 # Constants
 const START_ROOMS: int = 14
-const MAX_ROOMS: int = 33  # +10% board size (S40)
+const MAX_ROOMS: int = 36  # Expands cleanly across Days 1-12 of the 15-day run (S61, S63)
 const ROOMS_PER_DAY: int = 2
+const SLOT_MACHINE_MIN_DAY: int = 3
 const SEED_STEP: int = 7919
 const MACHINES_PER_ROW_MIN: int = 2
 const MACHINES_PER_ROW_MAX: int = 4
@@ -63,9 +64,9 @@ const TEX_JACKPOT_WHEEL : Texture2D = preload("res://Textures/Casino Elements/ja
 ## Seconds to play clipped device/pot alert sounds (S53, S54).
 const ALERT_CLIP_DURATION: float = 1.0
 const ALERT_PLAYER_POOL_SIZE: int = 3
-## Minimum day (exclusive) before breakable pot rooms can appear (S54).
-const POT_ROOM_MIN_DAY_EXCLUSIVE: int = 4
-const POT_ROOM_MAX_PER_LEVEL: int = 2
+## Minimum day (exclusive) before breakable pot rooms can appear (S54, S61).
+const POT_ROOM_MIN_DAY_EXCLUSIVE: int = 2
+const POT_ROOM_MAX_PER_LEVEL: int = 4
 const DECOR_ROOM_CHANCE: float = 0.65
 const MAX_INVENTORY_SLOTS: int = 3
 const LOUD_SAFE_ALERT_RADIUS: int = 4
@@ -247,9 +248,8 @@ func get_current_day() -> int:
 
 
 func get_rooms_for_day(day: int) -> int:
-	# TODO: +10% room budget is an interim reading of "10% larger boards" (S40).
-	var base := START_ROOMS + (day - 1) * ROOMS_PER_DAY
-	return mini(ceili(float(base) * 1.1), MAX_ROOMS)
+	# TODO: balanced tactical room budget 11..26 across days 1-9 (S40, S60).
+	return mini(START_ROOMS + (maxi(day, 1) - 1) * ROOMS_PER_DAY, MAX_ROOMS)
 
 
 ## Daily difficulty still grows with the number of rooms; the grid derives the
@@ -297,11 +297,12 @@ func initialize_for_day(day: int) -> void:
 	TerrainGenerator.draw_terrain()
 	_spawn_safe_treasure(day_seed, day)
 	_spawn_minor_treasures(day_seed, day)
-	_spawn_slot_machines(day_seed)
+	_spawn_slot_machines(day_seed, day)
 	_spawn_npcs(day_seed, day)
 	_spawn_security_devices(day_seed, day)
 	_spawn_breakable_pot_rooms(day_seed, day)
 	_spawn_casino_decorations(day_seed)
+	TerrainGenerator.refresh_room_themes()
 	# Deferred so the player and NPC nodes finish their own _ready first.
 	call_deferred("_place_actors", day_seed)
 
@@ -380,6 +381,11 @@ func play_safe_loud_sfx() -> void:
 ## True while Smoke Bomb stealth cover is active this round (S58).
 func is_smoke_active() -> bool:
 	return smoke_rounds_left > 0
+
+
+## True once the level's Safe has been cracked (or when no Safe spawned).
+func is_safe_opened() -> bool:
+	return active_safe == null or not is_instance_valid(active_safe) or active_safe.is_open
 
 
 ## True while the player is spending their 2nd turn cracking the Safe silently (S57).
@@ -957,10 +963,16 @@ func _is_heist_result_open() -> bool:
 	return result != null and result.visible
 
 
-## Player escaped via the EXIT room: stop turns, sync loot to RunLog and show
-## the Heist Result breakdown screen (GDD 5.1.3, P35, P95 / S36).
+## Player escaped via the EXIT room: requires the Safe to be cracked first (S63),
+## then syncs net loot (after error percentage penalty) to RunLog and opens HeistResult.
 func escape_heist() -> void:
 	if grid == null or _capture_pending or _is_heist_result_open():
+		return
+	if not is_safe_opened():
+		UiSettings.play_toggle()
+		var player_node := get_tree().get_first_node_in_group("player") as Node2D
+		var msg_pos := (player_node.global_position if player_node != null else grid.cell_to_world(grid.exit)) + Vector2(0, -20)
+		show_world_floater(msg_pos, tr("CRACK THE SAFE FIRST!"), UiSettings.ACCENT_RED)
 		return
 	_turn_token += 1
 	_stop_heist_music()
@@ -969,17 +981,18 @@ func escape_heist() -> void:
 	turn_changed.emit(turn_phase)
 	if bounty > RunManager.run_log.stolen_value:
 		RunManager.run_log.add_loot(bounty - RunManager.run_log.stolen_value)
+	var net_loot := RunManager.run_log.net_stolen_value()
 	if RunManager.run_log.is_success():
 		_play_outcome_sfx(SOUND_WIN)  # TODO: confirm victory/capture audio (P66 / S48)
 	var run_total := total_bounty
 	if RunManager.total_days > 0:
-		run_total = RunManager.money + RunManager.run_log.stolen_value
+		run_total = RunManager.money + net_loot
 	HighScore.submit(run_total, get_current_day())
 	var result := _ensure_heist_result()
 	if result == null:
 		_on_heist_result_continued()
 		return
-	result.call("open_result", get_current_day(), RunManager.run_log.stolen_value, run_total, RunManager.run_log)
+	result.call("open_result", get_current_day(), net_loot, run_total, RunManager.run_log)
 
 
 func _on_heist_result_continued() -> void:
@@ -1132,8 +1145,8 @@ func _spawn_safe_treasure(day_seed: int, day: int) -> void:
 		cell = _pick_treasure_cell_in_room(safe_room_index, true, rng)
 	if cell == Vector2i(-1, -1):
 		return
-	var min_reward := 550 + (day - 1) * 160
-	var max_reward := 750 + (day - 1) * 220
+	var min_reward := 300 + (day - 1) * 125
+	var max_reward := 400 + (day - 1) * 160
 	var reward := int(round(float(rng.randi_range(min_reward, max_reward)) / 25.0)) * 25
 	var safe := SAFE_TREASURE.instantiate() as SafeTreasure
 	if safe == null:
@@ -1259,16 +1272,19 @@ func _spawn_minor_treasures(day_seed: int, day: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x3C6EF372
 	var min_count := 1
-	var max_count := 2
+	var max_count := 1
 	if day >= 7:
-		min_count = 3
+		min_count = 4
 		max_count = 5
 	elif day >= 5:
-		min_count = 2
+		min_count = 3
 		max_count = 4
 	elif day >= 3:
 		min_count = 2
 		max_count = 3
+	elif day == 2:
+		min_count = 1
+		max_count = 2
 	var target_count := rng.randi_range(min_count, max_count)
 	var candidates: Array[int] = []
 	for r in range(grid.room_count()):
@@ -1276,8 +1292,8 @@ func _spawn_minor_treasures(day_seed: int, day: int) -> void:
 			continue
 		candidates.append(r)
 	_shuffle(candidates, rng)
-	var min_reward := 180 + (day - 1) * 75
-	var max_reward := 320 + (day - 1) * 120
+	var min_reward := 90 + (day - 1) * 45
+	var max_reward := 140 + (day - 1) * 70
 	for r in candidates:
 		if minor_treasure_rooms.size() >= target_count:
 			break
@@ -1325,11 +1341,14 @@ func _pick_treasure_cell_in_room(room_idx: int, prefer_upper: bool, rng: RandomN
 	return Vector2i(-1, -1)
 
 
-func _spawn_slot_machines(day_seed: int) -> void:
+func _spawn_slot_machines(day_seed: int, day: int) -> void:
+	# Keep Days 1-2 free of slot machines so early runs are not skewed by gambling (S61).
+	if day < SLOT_MACHINE_MIN_DAY:
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x9E3779B9
 	var rooms := _ordered_machine_rooms(rng)
-	var rows_to_place := rng.randi_range(1, 2)
+	var rows_to_place := 1 if day <= 5 else 2
 	var placed := 0
 	for room in rooms:
 		if placed >= rows_to_place:
@@ -1392,7 +1411,7 @@ func _spawn_guard(zone_index: int, guard_seed: int) -> StalkerNpc:
 ## Long heists get harder: a new guard walks in through the entrance and heads to
 ## the zone where the player is at that moment (S46).
 func _spawn_reinforcement_if_due() -> void:
-	if SecuritySchedule.rounds_until_reinforcement(round_number) > 0:
+	if SecuritySchedule.rounds_until_reinforcement(round_number, get_current_day()) > 0:
 		return
 	var guard := _spawn_guard(grid.entrance_zone, _day_seed ^ (0x165667B1 * round_number))
 	guard.investigate(grid.zone_at_cell(grid.player_cell))
@@ -1609,13 +1628,21 @@ func _pick_detector_doorways(rng: RandomNumberGenerator, count: int, filmed_zone
 	return result
 
 
-## Spawns 0..2 breakable pot rooms on days > 4 (S54).
+## Spawns scaling breakable pot rooms from day 3 onward (S54, S61).
 func _spawn_breakable_pot_rooms(day_seed: int, day: int) -> void:
 	if day <= POT_ROOM_MIN_DAY_EXCLUSIVE or get_tree().current_scene == null:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day_seed ^ 0x4CF5AD43
-	var target_count := rng.randi_range(0, POT_ROOM_MAX_PER_LEVEL)
+	var min_pots := 1
+	var max_pots := 2
+	if day >= 7:
+		min_pots = 3
+		max_pots = POT_ROOM_MAX_PER_LEVEL
+	elif day >= 5:
+		min_pots = 2
+		max_pots = 3
+	var target_count := rng.randi_range(min_pots, max_pots)
 	if target_count <= 0:
 		return
 	var camera_rooms: Dictionary = {}

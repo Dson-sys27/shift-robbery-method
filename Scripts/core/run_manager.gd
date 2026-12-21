@@ -8,8 +8,9 @@ signal money_changed(money: int)
 
 enum Phase { MENU, SEARCH, HEIST, INVEST, GAME_OVER, RUN_END }
 
-const MIN_DAYS := 5
-const MAX_DAYS := 9
+const MIN_DAYS := 15
+const MAX_DAYS := 15
+const TARGET_DAYS := 15
 const PLACEHOLDER := "res://Scenes/phases/phase_placeholder.tscn"
 const MAIN_MENU := "res://Scenes/phases/main_menu.tscn"
 const MAIN_LEVEL := "res://Scenes/main.tscn"
@@ -30,6 +31,7 @@ const PHASE_SCENES := {
 var phase := Phase.MENU
 var day := 0
 var total_days := 0
+var endless_mode := false
 var run_seed := 0
 ## Log of the heist in progress; reset at the start of every day.
 var run_log := RunLog.new()
@@ -43,7 +45,8 @@ var money := 0:
 func start_run(new_seed := 0) -> void:
 	run_seed = new_seed if new_seed != 0 else randi()
 	seed(run_seed)
-	total_days = randi_range(MIN_DAYS, MAX_DAYS)  # TODO: random, fixed or chosen? (P85 / S1)
+	total_days = TARGET_DAYS
+	endless_mode = false
 	day = 1
 	money = 0
 	_begin_day()
@@ -55,18 +58,27 @@ func advance() -> void:
 		Phase.SEARCH:
 			_set_phase(Phase.HEIST)
 		Phase.HEIST:
-			# Player reached an exit. TODO: how errors affect the result (P95 / S3).
+			# Player reached an exit. Apply security error percentage penalty (S63).
 			if run_log.is_success():
-				money += run_log.stolen_value
-			_set_phase(Phase.INVEST)
+				money += run_log.net_stolen_value()
+			if not endless_mode and total_days > 0 and day >= total_days:
+				_set_phase(Phase.RUN_END)
+			else:
+				_set_phase(Phase.INVEST)
 		Phase.INVEST:
-			if day >= total_days:
+			if not endless_mode and total_days > 0 and day >= total_days:
 				_set_phase(Phase.RUN_END)
 			else:
 				day += 1
 				_begin_day()
 		Phase.GAME_OVER, Phase.RUN_END:
 			_set_phase(Phase.MENU)
+
+
+## Continues a victorious 15-day run into Endless Mode via the Black Market (S63).
+func continue_endless() -> void:
+	endless_mode = true
+	_set_phase(Phase.INVEST)
 
 
 ## Player was captured: the run is lost (GDD 4.4).

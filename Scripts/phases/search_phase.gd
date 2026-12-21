@@ -8,7 +8,7 @@ extends Node2D
 
 signal heist_route_toggled(visible_in_heist: bool)
 
-const FONT: Font = preload("res://Fonts/PixelifySans/PixelifySans.ttf")
+const FONT: Font = preload("res://Fonts/Jersey25/Jersey25-Regular.ttf")
 const SFX_PLOT: AudioStream = preload("res://Sounds/Effects/UI_2/click1.ogg")
 const SFX_UNDO: AudioStream = preload("res://Sounds/Effects/UI_2/switch2.ogg")
 const SFX_START: AudioStream = preload("res://Sounds/Effects/UI_2/mouseclick1.ogg")

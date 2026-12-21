@@ -1,7 +1,11 @@
 extends InteractivePref
 
+const BASE_WIN_CHANCE: float = 0.06
+const MISS_CHANCE_STEP: float = 0.015
+const MAX_WIN_CHANCE: float = 0.10
+
 @onready var sprite : AnimatedSprite2D = $AnimatedSprite2D
-@onready var p : float = 0.01
+@onready var p : float = BASE_WIN_CHANCE
 @onready var racha : int = 0
 ## True while a pull is being resolved; blocks extra pulls and walking away.
 var _spinning := false
@@ -23,19 +27,27 @@ func interact() -> void:
 	if player_node != null:
 		player_node.set("is_moving", true)
 	var win_chance := p
-	# "Que suertudo" triples the win chance for one day (S32).
+	# "Que suertudo" triples the win chance for one day, capped at 25% (S32, S61).
 	if GameManager.has_skill("que_suertudo"):
-		win_chance = minf(win_chance * 3.0, 1.0)
-	var temp_p = randf()
-	if(temp_p < win_chance):
+		win_chance = minf(win_chance * 3.0, 0.25)
+	var temp_p := randf()
+	if temp_p < win_chance:
 		sprite.play("winner")
-		GameManager.bounty += (randi() % 250) * racha
-		p = 0.01
-		print(str(GameManager.bounty))
+		var day := GameManager.get_current_day()
+		var raw := 250 + (day - 1) * 50 + randi_range(0, 150) + racha * 40
+		var payout := int(round(float(raw) / 25.0)) * 25
+		GameManager.bounty += payout
+		GameManager.play_coins_sfx()
+		GameManager.show_world_floater(
+			global_position + Vector2(0, -16),
+			"+$%d!" % payout,
+			UiSettings.ACCENT_GOLD)
+		p = BASE_WIN_CHANCE
+		racha = 0
 	else:
 		sprite.play("loser")
 		racha += 1
-		p += 0.005
+		p = minf(p + MISS_CHANCE_STEP, MAX_WIN_CHANCE)
 	emit_alert()
 	await sprite.animation_finished
 	sprite.play("off")

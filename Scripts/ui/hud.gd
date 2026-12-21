@@ -24,8 +24,10 @@ var _custom_items: Array = []
 var _loot_label: Label = null
 var _total_label: Label = null
 var _errors_label: Label = null
+var _objective_label: Label = null
 
 # Top-center controls
+var _tc_panel: PanelContainer = null
 var _day_round_label: Label = null
 var _turn_label: Label = null
 var _pips_box: HBoxContainer = null
@@ -199,8 +201,12 @@ func _build_ui() -> void:
 	_errors_label = UiSettings.make_label("", 15, Color.WHITE, 4)
 	tl_vbox.add_child(_errors_label)
 
+	_objective_label = UiSettings.make_label("", 13, UiSettings.ACCENT_GOLD, 3)
+	tl_vbox.add_child(_objective_label)
+
 	# --- 2. Top-Center Day / Turn / Moves Banner ---
 	var tc_panel := PanelContainer.new()
+	_tc_panel = tc_panel
 	tc_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tc_panel.anchor_left = 0.42
 	tc_panel.anchor_right = 0.42
@@ -348,41 +354,60 @@ func _refresh_dynamic_state() -> void:
 	var has_route: bool = search != null and (search.get("planned_route") as Array).size() >= 2
 	var route_shown: bool = has_route and bool(search.get("show_route_in_heist"))
 	var cracking_safe: bool = GameManager.is_player_cracking_safe()
+	var safe_open: bool = GameManager.is_safe_opened()
 	var inv_key := ",".join(GameManager.inventory)
 
-	var key := "%s|%d|%d|%d|%d|%d|%d|%s|%d|%.2f|%s|%s|%s|%s" % [
+	var key := "%s|%d|%d|%d|%d|%d|%d|%s|%d|%.2f|%s|%s|%s|%s|%s" % [
 		UiSettings.current_locale, day, total_days, round_num, moves_left, max_moves,
 		player_room, str(is_p_turn), err_count, err_weight, str(has_route), str(route_shown),
-		str(cracking_safe), inv_key]
+		str(cracking_safe), str(safe_open), inv_key]
 
 	if key != _cached_state_key:
 		_cached_state_key = key
-		if total_days > 0:
+		if RunManager.endless_mode:
+			_day_round_label.text = tr("CASINO  ·  DAY %d (ENDLESS)  ·  ROUND %d") % [day, round_num]
+		elif total_days > 0:
 			_day_round_label.text = tr("CASINO  ·  DAY %d / %d  ·  ROUND %d") % [day, total_days, round_num]
 		else:
 			_day_round_label.text = tr("CASINO  ·  DAY %d  ·  ROUND %d") % [day, round_num]
+
+		if _objective_label != null:
+			if safe_open:
+				_objective_label.text = tr("GOAL: REACH EXIT!")
+				_objective_label.add_theme_color_override("font_color", UiSettings.ACCENT_GREEN)
+			else:
+				_objective_label.text = tr("GOAL: CRACK THE SAFE")
+				_objective_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
 
 		_end_turn_button.text = tr("END TURN [SHIFT]")
 		_end_turn_button.disabled = not is_p_turn or GameManager.is_capture_pending() or cracking_safe
 
 		if cracking_safe:
+			if _tc_panel != null:
+				_tc_panel.add_theme_stylebox_override("panel", UiSettings.make_panel_style(UiSettings.PANEL_BG, UiSettings.ACCENT_CYAN, 12, 6, 4))
 			_turn_label.text = tr("CRACKING SAFE (1/2)...")
 			_turn_label.add_theme_color_override("font_color", UiSettings.ACCENT_CYAN)
 			_pips_box.visible = false
 			_context_label.text = tr("HOLD POSITION — OPENS NEXT TURN")
 			_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
 		elif is_p_turn:
+			if _tc_panel != null:
+				_tc_panel.add_theme_stylebox_override("panel", UiSettings.make_panel_style(UiSettings.PANEL_BG, UiSettings.ACCENT_GREEN, 12, 6, 4))
 			_turn_label.text = tr("YOUR TURN  ·  MOVES %d / %d") % [moves_left, max_moves]
 			_turn_label.add_theme_color_override("font_color", UiSettings.ACCENT_GREEN)
 			_rebuild_pips(moves_left, max_moves)
 			_pips_box.visible = true
 			_update_context_prompt(player_room)
 		elif not GameManager.is_capture_pending() and GameManager.grid != null:
+			if _tc_panel != null:
+				_tc_panel.add_theme_stylebox_override("panel", UiSettings.make_panel_style(UiSettings.PANEL_BG, UiSettings.ACCENT_GOLD, 12, 6, 4))
 			_turn_label.text = tr("GUARDS' TURN")
 			_turn_label.add_theme_color_override("font_color", UiSettings.ACCENT_GOLD)
 			_pips_box.visible = false
 			_context_label.text = ""
 		else:
+			if _tc_panel != null:
+				_tc_panel.add_theme_stylebox_override("panel", UiSettings.make_panel_style(UiSettings.PANEL_BG, UiSettings.PANEL_BORDER, 12, 6, 4))
 			_turn_label.text = ""
 			_pips_box.visible = false
 			_context_label.text = ""
@@ -440,8 +465,12 @@ func _update_context_prompt(player_room: int) -> void:
 		_context_label.text = ""
 		return
 	if player_room == grid.exit_room:
-		_context_label.text = tr("[E] ESCAPE LEVEL")
-		_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_CYAN)
+		if not GameManager.is_safe_opened():
+			_context_label.text = tr("EXIT LOCKED — CRACK THE SAFE FIRST")
+			_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_RED)
+		else:
+			_context_label.text = tr("[E] ESCAPE LEVEL")
+			_context_label.add_theme_color_override("font_color", UiSettings.ACCENT_CYAN)
 		return
 	if GameManager.active_safe != null and is_instance_valid(GameManager.active_safe) \
 			and not GameManager.active_safe.is_open and GameManager.active_safe.room_index == player_room:

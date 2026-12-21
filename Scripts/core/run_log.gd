@@ -8,6 +8,9 @@ extends Resource
 ## Total value of the loot taken during the heist.
 @export var stolen_value := 0
 
+const PENALTY_PER_WEIGHT: float = 0.05  # 5% loot penalty per 1.0 error weight (S63)
+const MAX_PENALTY_RATIO: float = 0.35   # Hard cap at 35% so escaping always pays out
+
 
 func add_error(id: StringName, weight: float) -> void:
 	errors.append({"id": id, "weight": weight})
@@ -22,6 +25,26 @@ func total_error_weight() -> float:
 	for e in errors:
 		total += e.weight
 	return total
+
+
+## Percentage ratio (0.0..MAX_PENALTY_RATIO) deducted from heist loot due to errors (S63).
+func error_penalty_ratio() -> float:
+	return minf(total_error_weight() * PENALTY_PER_WEIGHT, MAX_PENALTY_RATIO)
+
+
+## Rounded integer percentage (0..35) shown on result screens.
+func error_penalty_percent() -> int:
+	return int(round(error_penalty_ratio() * 100.0))
+
+
+## Exact dollar deduction caused by security errors.
+func error_penalty_amount() -> int:
+	return int(round(float(stolen_value) * error_penalty_ratio()))
+
+
+## Net heist loot banked after subtracting the security error penalty.
+func net_stolen_value() -> int:
+	return maxi(stolen_value - error_penalty_amount(), 0)
 
 
 ## Whether the heist counts as a success.

@@ -24,14 +24,24 @@ const TILE_PATTERNS: Dictionary = {
 	"top_row": 18,
 }
 
-## The preset horizon is a solid black tile; use the clear colour instead of
-## painting thousands of blank tiles every time the day changes.
-const HORIZON_COLOR := Color.BLACK
+## Deep midnight-slate blueprint backdrop (matches CasinoAtmosphere, S62).
+const HORIZON_COLOR := Color(0.042, 0.052, 0.084, 1.0)
+
+## Verified floor atlas coordinates from source 0 (2D_TopDown_Tileset_Casino_640x512.png).
+const TILE_RED_A := Vector2i(2, 4)
+const TILE_RED_B := Vector2i(1, 1)
+const TILE_BLUE_A := Vector2i(1, 7)
+const TILE_BLUE_B := Vector2i(2, 7)
+const TILE_MARBLE_VAULT_A := Vector2i(11, 24)
+const TILE_MARBLE_VAULT_B := Vector2i(12, 24)
+const TILE_MARBLE_HALL_A := Vector2i(11, 25)
+const TILE_MARBLE_HALL_B := Vector2i(12, 25)
 
 var map_size := 0
 var casino_layer: TileMapLayer = null
 var _patterns: Dictionary = {}
 var _painted_cells: Dictionary = {}
+var _atmosphere: CasinoAtmosphere = null
 
 
 ## Redraws the base layer from the current GameManager.grid.
@@ -56,6 +66,53 @@ func draw_terrain() -> void:
 	for room in grid.get_rooms():
 		_draw_room(room, grid)
 	_draw_corridors(grid)
+	refresh_room_themes()
+
+
+## Paints room-specific carpet/marble themes and updates the procedural
+## architectural backdrop & luxury room detailing without changing geometry (S62).
+func refresh_room_themes() -> void:
+	var grid: CasinoGrid = GameManager.grid
+	if casino_layer == null or not is_instance_valid(casino_layer):
+		casino_layer = get_tree().get_first_node_in_group("scenario") as TileMapLayer
+	if grid == null or casino_layer == null or casino_layer.tile_set == null:
+		return
+	var safe_idx: int = GameManager.safe_room_index
+	var rooms := grid.get_rooms()
+	for r in range(rooms.size()):
+		var room := rooms[r]
+		var tile_a := TILE_RED_A
+		var tile_b := TILE_RED_B
+		if r == safe_idx:
+			tile_a = TILE_MARBLE_VAULT_A
+			tile_b = TILE_MARBLE_VAULT_B
+		elif grid.get_room_slot_group(r).size() >= 2:
+			tile_a = TILE_BLUE_A
+			tile_b = TILE_BLUE_B
+		for y in range(room.position.y, room.end.y):
+			for x in range(room.position.x, room.end.x):
+				var chosen := tile_a if ((x + y) & 1) == 0 else tile_b
+				casino_layer.set_cell(Vector2i(x, y), 0, chosen)
+	for corr in grid.get_corridor_rects():
+		for y in range(corr.position.y, corr.end.y):
+			for x in range(corr.position.x, corr.end.x):
+				var chosen := TILE_MARBLE_HALL_A if ((x + y) & 1) == 0 else TILE_MARBLE_HALL_B
+				casino_layer.set_cell(Vector2i(x, y), 0, chosen)
+	_ensure_atmosphere()
+	if _atmosphere != null:
+		_atmosphere.rebuild(casino_layer, grid, safe_idx)
+
+
+func _ensure_atmosphere() -> void:
+	if _atmosphere != null and is_instance_valid(_atmosphere):
+		return
+	if casino_layer == null:
+		return
+	_atmosphere = casino_layer.get_node_or_null("CasinoAtmosphere") as CasinoAtmosphere
+	if _atmosphere == null:
+		_atmosphere = CasinoAtmosphere.new()
+		_atmosphere.name = "CasinoAtmosphere"
+		casino_layer.add_child(_atmosphere)
 
 
 func _remove_front_layer() -> void:

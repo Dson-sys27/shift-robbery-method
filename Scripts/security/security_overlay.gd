@@ -7,7 +7,7 @@ extends Node2D
 ## current and next state (S44, S45), plus a ring under the player (guards and
 ## player share a placeholder sprite). GameManager adds it to the level.
 
-const FONT: Font = preload("res://Fonts/Micro5-Regular.ttf")
+const FONT: Font = preload("res://Fonts/Jersey25/Jersey25-Regular.ttf")
 const COLOR_PATROL := Color(0.85, 0.85, 0.85)
 const COLOR_INVESTIGATE := Color(1.0, 0.82, 0.2)
 const COLOR_CHASE := Color(1.0, 0.25, 0.2)
@@ -24,13 +24,13 @@ const TINT_ALPHA_PATROL := 0.1
 const TINT_ALPHA_ALERT := 0.3
 const TINT_BORDER := 2.0
 const ICON_OFFSET := Vector2(0, -32)
-const ICON_SIZE := 36
-const FLOATER_SIZE := 22
+const ICON_SIZE := 28
+const FLOATER_SIZE := 20
 const FLOATER_TIME := 1.6
 const FLOATER_RISE := 14.0
 const FLASH_TIME := 0.7
 const FLASH_WIDTH := 22.0
-const HUD_SIZE := 32
+const HUD_SIZE := 26
 const ARROW_MARGIN := 30.0
 
 var _tint_layer: Node2D = null
@@ -269,6 +269,8 @@ func _draw() -> void:
 	var player := get_tree().get_first_node_in_group("player") as Node2D
 	if player != null:
 		_draw_ellipse(player.global_position + Vector2(0, 4), 10.0, COLOR_PLAYER)
+		if GameManager.is_smoke_active() and not GameManager.is_search_phase():
+			_draw_smoke_cloud(player.global_position + Vector2(0, -4))
 	for guard in _guards():
 		var pos := guard.global_position
 		var color := _state_color(guard)
@@ -295,6 +297,28 @@ func _draw() -> void:
 		_draw_text(self, pos, floater.text, FLOATER_SIZE, color, 5)
 
 
+## A billowing translucent smoke/fog cloud concealing the player while Smoke Bomb is active.
+func _draw_smoke_cloud(center: Vector2) -> void:
+	for i in range(7):
+		var angle := _time * 1.15 + TAU * float(i) / 7.0
+		var orbit := 6.5 + 3.0 * sin(_time * 2.1 + float(i) * 1.7)
+		var puff_pos := center + Vector2(cos(angle) * orbit, sin(angle) * orbit * 0.72)
+		var puff_radius := 9.0 + 2.4 * sin(_time * 2.6 + float(i) * 2.1)
+		var alpha := 0.24 + 0.10 * (0.5 + 0.5 * sin(_time * 1.9 + float(i)))
+		draw_circle(puff_pos, puff_radius, Color(0.68, 0.88, 0.96, alpha))
+	draw_circle(center, 11.0, Color(0.76, 0.93, 1.0, 0.22))
+	var ring_pts := PackedVector2Array()
+	for i in range(24):
+		var a := _time * 0.7 + TAU * float(i) / 24.0
+		ring_pts.append(center + Vector2(cos(a) * 22.0, sin(a) * 18.0))
+	for i in range(0, 24, 2):
+		_draw_smoke_dash(ring_pts[i], ring_pts[(i + 1) % 24])
+
+
+func _draw_smoke_dash(a: Vector2, b: Vector2) -> void:
+	draw_line(a, b, Color(0.38, 0.92, 1.0, 0.72), 1.4)
+
+
 ## A flat ring on the floor around the guard that is acting or caught you.
 func _draw_ellipse(center: Vector2, radius: float, color: Color) -> void:
 	var points := PackedVector2Array()
@@ -318,8 +342,18 @@ func _draw_screen() -> void:
 	_draw_arrows(size)
 	_draw_reinforcement_notice(size)
 	if GameManager.is_smoke_active() and not GameManager.is_search_phase() and not GameManager.is_capture_pending():
-		_draw_text(_screen, Vector2(size.x * 0.5, 134), tr("SMOKE COVER ACTIVE"), FLOATER_SIZE,
-			COLOR_STUNNED, 6)
+		var mist := Color(0.58, 0.88, 0.96, 0.14)
+		var edge_w := 14.0
+		_screen.draw_rect(Rect2(0, 0, size.x, edge_w), mist)
+		_screen.draw_rect(Rect2(0, size.y - edge_w, size.x, edge_w), mist)
+		_screen.draw_rect(Rect2(0, 0, edge_w, size.y), mist)
+		_screen.draw_rect(Rect2(size.x - edge_w, 0, edge_w, size.y), mist)
+		var smoke_txt := tr("SMOKE COVER ACTIVE")
+		var sw := FONT.get_string_size(smoke_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FLOATER_SIZE).x
+		var pill_rect := Rect2(size.x * 0.5 - sw * 0.5 - 14.0, 118.0, sw + 28.0, 28.0)
+		_screen.draw_rect(pill_rect, Color(0.04, 0.10, 0.15, 0.86))
+		_screen.draw_rect(pill_rect, COLOR_STUNNED, false, 1.5)
+		_draw_text(_screen, Vector2(size.x * 0.5, 134), smoke_txt, FLOATER_SIZE, COLOR_STUNNED, 4)
 	# Provisional turn & error text moved to the real Heist HUD when present (WORK_SPLIT S31/S37).
 	if get_tree().get_first_node_in_group("heist_hud") == null:
 		_draw_turn_label(size)
@@ -327,8 +361,12 @@ func _draw_screen() -> void:
 	if GameManager.is_capture_pending():
 		# Light dim and banner above the center, so the capture stays visible.
 		_screen.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.2))
-		_draw_text(_screen, Vector2(size.x * 0.5, size.y * 0.28), tr("CAUGHT!"), 96,
-			COLOR_CHASE, 12)
+		var display_fnt: Font = UiSettings.DISPLAY_FONT
+		var caught_txt := tr("CAUGHT!")
+		var cw := display_fnt.get_string_size(caught_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 92).x
+		var origin := Vector2(size.x * 0.5 - cw * 0.5, size.y * 0.28 + 28.0)
+		_screen.draw_string_outline(display_fnt, origin, caught_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 92, 12, Color.BLACK)
+		_screen.draw_string(display_fnt, origin, caught_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 92, COLOR_CHASE)
 
 
 func _draw_turn_label(size: Vector2) -> void:
@@ -351,7 +389,7 @@ func _draw_reinforcement_notice(size: Vector2) -> void:
 	if GameManager.is_search_phase() or GameManager.round_number < 1 \
 			or GameManager.is_capture_pending():
 		return
-	var rounds := SecuritySchedule.rounds_until_reinforcement(GameManager.round_number)
+	var rounds := SecuritySchedule.rounds_until_reinforcement(GameManager.round_number, GameManager.get_current_day())
 	if rounds > REINFORCEMENT_NOTICE:
 		return
 	var text := tr("REINFORCEMENT AT THE ENTRANCE!")

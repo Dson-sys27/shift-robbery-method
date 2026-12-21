@@ -8,8 +8,10 @@ signal settings_changed
 
 const SAVE_PATH := "user://settings.cfg"
 const SECTION := "ui"
-const FONT: FontFile = preload("res://Fonts/PixelifySans/PixelifySans.ttf")
+const FONT: FontFile = preload("res://Fonts/Jersey25/Jersey25-Regular.ttf")
+const BOLD_FONT: FontFile = preload("res://Fonts/Jersey25/Jersey25-Regular.ttf")
 const DISPLAY_FONT: FontFile = preload("res://Fonts/Jersey10/Jersey10-Regular.ttf")
+const UI_FONT_SCALE: float = 1.18
 const SFX_CLICK: AudioStream = preload("res://Sounds/Effects/UI_2/click1.ogg")
 const SFX_TOGGLE: AudioStream = preload("res://Sounds/Effects/UI_2/switch2.ogg")
 const SFX_CONFIRM: AudioStream = preload("res://Sounds/Effects/UI_2/mouseclick1.ogg")
@@ -37,20 +39,24 @@ var fullscreen: bool = false
 
 var ui_font: Font = null
 var _sfx_player: AudioStreamPlayer = null
+var _hover_player: AudioStreamPlayer = null
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var variation := FontVariation.new()
-	variation.base_font = FONT
-	variation.variation_opentype = {"wght": 500}
-	ui_font = variation
+	ui_font = FONT
 	_ensure_audio_buses()
 	_sfx_player = AudioStreamPlayer.new()
 	_sfx_player.name = "GlobalUiSfx"
 	_sfx_player.bus = BUS_SFX
 	_sfx_player.volume_db = -8.0
 	add_child(_sfx_player)
+	_hover_player = AudioStreamPlayer.new()
+	_hover_player.name = "GlobalUiHoverSfx"
+	_hover_player.bus = BUS_SFX
+	_hover_player.volume_db = -18.0
+	_hover_player.pitch_scale = 1.25
+	add_child(_hover_player)
 	load_settings()
 
 
@@ -58,10 +64,17 @@ func _exit_tree() -> void:
 	if _sfx_player != null:
 		_sfx_player.stop()
 		_sfx_player.stream = null
+	if _hover_player != null:
+		_hover_player.stop()
+		_hover_player.stream = null
 
 
 func get_ui_font() -> Font:
 	return ui_font if ui_font != null else FONT
+
+
+func get_bold_font() -> Font:
+	return BOLD_FONT
 
 
 ## Loads user settings from disk, auto-detecting system language on first run.
@@ -145,6 +158,12 @@ func play_confirm() -> void:
 	_play(SFX_CONFIRM)
 
 
+func play_hover() -> void:
+	if _hover_player != null and SFX_CLICK != null:
+		_hover_player.stream = SFX_CLICK
+		_hover_player.play()
+
+
 func make_panel_style(bg: Color = PANEL_BG, border: Color = PANEL_BORDER, margin_h: int = 12,
 		margin_v: int = 8, bottom_bevel: int = 4) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -195,8 +214,9 @@ func make_label(text: String, font_size: int = 18, color: Color = Color.WHITE,
 		outline: int = 4, use_display_font: bool = false) -> Label:
 	var label := Label.new()
 	label.text = text
+	var effective_size := font_size if use_display_font else roundi(float(font_size) * UI_FONT_SCALE)
 	label.add_theme_font_override("font", DISPLAY_FONT if use_display_font else get_ui_font())
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", effective_size)
 	label.add_theme_color_override("font_color", color)
 	label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05, 0.96))
 	label.add_theme_constant_override("outline_size", outline)
@@ -214,8 +234,8 @@ func make_button(text: String, font_size: int = 17, bg: Color = BTN_BG,
 	btn.text = text
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_font_override("font", get_ui_font())
-	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_font_override("font", get_bold_font())
+	btn.add_theme_font_size_override("font_size", roundi(float(font_size) * UI_FONT_SCALE))
 	btn.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
 	btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn.add_theme_color_override("font_pressed_color", ACCENT_GOLD)
@@ -229,6 +249,9 @@ func make_button(text: String, font_size: int = 17, bg: Color = BTN_BG,
 	btn.add_theme_stylebox_override(
 		"disabled",
 		make_button_style(Color(bg, 0.45), Color(border, 0.35), 14, 7, 2, 2))
+	btn.mouse_entered.connect(func() -> void:
+		if not btn.disabled:
+			play_hover())
 	return btn
 
 
@@ -283,11 +306,11 @@ func _play(stream: AudioStream) -> void:
 ## How-to-play text in the current language, shared by the main and pause menus.
 func get_briefing_text() -> String:
 	var lines: PackedStringArray = [
-		tr("1. SEARCH: Pan/zoom freely, inspect guards & slots, click rooms to plot your route, then press SPACE."),
-		tr("2. HEIST: Move up to 3 steps per turn (WASD/Arrows). Click END TURN or press SHIFT to pass your turn. Reinforcements arrive from round 8!"),
-		tr("3. LOOT & NOISE: Press E in a slot room (costs 1 move, alerts patrolling guards!)."),
-		tr("4. ESCAPE: Reach the EXIT room and press E to bank your loot. Getting caught by a chasing guard ends the run!"),
-		tr("5. DEVICES: Cameras watch their whole room (big rooms: spotted again each round) and a nearby area that changes. Motion detectors switch on every other round. Both alert nearby guards."),
-		tr("6. LAYERS: [V] Guard vision  ·  [N] Noise sources  ·  [R] Route guide  ·  [ESC] Pause"),
+		tr("1. SEARCH: Pan/zoom freely, inspect guards, cameras & loot, click rooms to plot your route, then press SPACE."),
+		tr("2. HEIST: Move up to 3 steps per turn (WASD/Arrows). Click END TURN or press SHIFT to pass. Reinforcements arrive from round 10-12 depending on the day!"),
+		tr("3. LOOT: Opening the Vault Safe is MANDATORY to exit ([E] 2T silent or [F] loud). Gold Pallets ([E], 1 move) & Slot Machines ([E], from day 3) are bonus."),
+		tr("4. GADGETS: Spend your loot in the Black Market between days (up to 3 slots). Trigger gadgets during your turn via HUD click or keys [1]-[3]."),
+		tr("5. ERRORS: Being spotted or triggering alarms adds a -5% loot penalty per 1.0 weight (capped at -35%). Cameras, arches & vases (day 3+) alert guards."),
+		tr("6. GOAL: Survive 15 days to win (then start over or push Endless!). Layers: [V] Vision  ·  [N] Noise  ·  [R] Route  ·  [ESC] Pause"),
 	]
 	return "\n\n".join(lines)

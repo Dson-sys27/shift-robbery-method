@@ -34,7 +34,7 @@ func _ready() -> void:
 	_total_days = RunManager.total_days
 	_lost_loot = maxi(GameManager.bounty, RunManager.run_log.stolen_value)
 	var streak_banked := maxi(GameManager.total_bounty - GameManager.bounty, 0)
-	_banked_money = maxi(RunManager.money, streak_banked)
+	_banked_money = RunManager.money if RunManager.total_days > 0 else streak_banked
 	_err_count = RunManager.run_log.errors.size()
 	_err_weight = RunManager.run_log.total_error_weight()
 	_saved_seed = RunManager.run_seed
@@ -51,11 +51,50 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var rect_size := size
-	draw_rect(Rect2(Vector2.ZERO, rect_size), Color(0.07, 0.03, 0.04, 1.0))
+	var s := size
+	var bands := 10
+	var top_col := Color(0.055, 0.020, 0.028, 1.0)
+	var mid_col := Color(0.095, 0.032, 0.042, 1.0)
+	var bot_col := Color(0.045, 0.018, 0.025, 1.0)
+	for i in range(bands):
+		var t0 := float(i) / float(bands)
+		var t_mid := (float(i) + 0.5) / float(bands)
+		var col := top_col.lerp(mid_col, t_mid * 2.0) if t_mid < 0.5 else mid_col.lerp(bot_col, (t_mid - 0.5) * 2.0)
+		draw_rect(Rect2(0.0, t0 * s.y, s.x, (s.y / float(bands)) + 1.0), col)
+
+	var step := 36.0
+	var drift := fmod(_time * 6.0, step)
+	var grid_col := Color(0.55, 0.16, 0.18, 0.12)
+	var x := -step + drift
+	while x < s.x + step:
+		draw_line(Vector2(x, 0), Vector2(x, s.y), grid_col, 1.0)
+		x += step
+	var y := -step + drift * 0.5
+	while y < s.y + step:
+		draw_line(Vector2(0, y), Vector2(s.x, y), grid_col, 1.0)
+		y += step
+
+	var sweep := sin(_time * 0.75) * 0.24
+	var origin1 := Vector2(s.x * 0.14, -30.0)
+	var aim1 := Vector2(s.x * (0.48 + sweep), s.y + 40.0)
+	draw_colored_polygon(PackedVector2Array([origin1, aim1 + Vector2(-150.0, 0.0), aim1 + Vector2(150.0, 0.0)]), Color(1.0, 0.18, 0.18, 0.055))
+	var origin2 := Vector2(s.x * 0.86, -30.0)
+	var aim2 := Vector2(s.x * (0.52 - sweep), s.y + 40.0)
+	draw_colored_polygon(PackedVector2Array([origin2, aim2 + Vector2(-140.0, 0.0), aim2 + Vector2(140.0, 0.0)]), Color(1.0, 0.26, 0.22, 0.042))
+
+	var pad := 12.0
+	var br := 28.0
 	var pulse := 0.5 + 0.5 * sin(_time * 2.5)
-	var border_col := Color(0.85, 0.18, 0.18, 0.28 + 0.18 * pulse)
-	draw_rect(Rect2(12, 12, rect_size.x - 24, rect_size.y - 24), border_col, false, 3.0)
+	draw_rect(Rect2(pad, pad, s.x - pad * 2.0, s.y - pad * 2.0), Color(0.85, 0.18, 0.18, 0.24 + 0.16 * pulse), false, 1.5)
+	var c := Color(1.0, 0.28, 0.26, 0.72 + 0.2 * pulse)
+	draw_line(Vector2(pad, pad), Vector2(pad + br, pad), c, 3.0)
+	draw_line(Vector2(pad, pad), Vector2(pad, pad + br), c, 3.0)
+	draw_line(Vector2(s.x - pad, pad), Vector2(s.x - pad - br, pad), c, 3.0)
+	draw_line(Vector2(s.x - pad, pad), Vector2(s.x - pad, pad + br), c, 3.0)
+	draw_line(Vector2(pad, s.y - pad), Vector2(pad + br, s.y - pad), c, 3.0)
+	draw_line(Vector2(pad, s.y - pad), Vector2(pad, s.y - pad - br), c, 3.0)
+	draw_line(Vector2(s.x - pad, s.y - pad), Vector2(s.x - pad - br, s.y - pad), c, 3.0)
+	draw_line(Vector2(s.x - pad, s.y - pad), Vector2(s.x - pad, s.y - pad - br), c, 3.0)
 
 
 func _build_ui() -> void:
@@ -152,7 +191,9 @@ func _refresh_texts() -> void:
 	_subtitle_label.text = tr("A guard caught up with you during the chase.")
 	_record_badge.text = tr("NEW RECORD!")
 
-	if _total_days > 0:
+	if RunManager.endless_mode:
+		_day_label.text = tr("DAY REACHED: %d (ENDLESS)") % _reached_day
+	elif _total_days > 0:
 		_day_label.text = tr("DAY REACHED: %d / %d") % [_reached_day, _total_days]
 	else:
 		_day_label.text = tr("DAY REACHED: %d") % _reached_day

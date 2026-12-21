@@ -122,6 +122,11 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override("separation", 12)
 	_main_card.add_child(vbox)
 
+	var top_bar := ColorRect.new()
+	top_bar.custom_minimum_size = Vector2(0, 2)
+	top_bar.color = Color(0.28, 0.92, 1.0, 0.55)
+	vbox.add_child(top_bar)
+
 	_title_label = UiSettings.make_display_label("", 42, UiSettings.ACCENT_CYAN, 6)
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_title_label)
@@ -140,11 +145,23 @@ func _build_ui() -> void:
 	_resume_button.pressed.connect(_on_resume_pressed)
 	vbox.add_child(_resume_button)
 
-	_options_button = UiSettings.make_button("", 17)
+	_options_button = UiSettings.make_button(
+		"",
+		17,
+		Color(0.16, 0.14, 0.08, 0.97),
+		Color(0.24, 0.20, 0.11, 0.99),
+		UiSettings.ACCENT_GOLD,
+		5)
 	_options_button.pressed.connect(_on_options_pressed)
 	vbox.add_child(_options_button)
 
-	_how_button = UiSettings.make_button("", 17)
+	_how_button = UiSettings.make_button(
+		"",
+		17,
+		Color(0.09, 0.16, 0.24, 0.97),
+		Color(0.14, 0.26, 0.38, 0.99),
+		UiSettings.ACCENT_CYAN,
+		5)
 	_how_button.pressed.connect(func() -> void:
 		UiSettings.play_click()
 		_show_briefing(true))
@@ -197,7 +214,9 @@ func _refresh_texts() -> void:
 		return
 	_title_label.text = tr("PAUSED")
 	var day: int = GameManager.get_current_day()
-	if RunManager.total_days > 0:
+	if RunManager.endless_mode:
+		_day_label.text = tr("DAY REACHED: %d (ENDLESS)") % day
+	elif RunManager.total_days > 0:
 		_day_label.text = tr("DAY REACHED: %d / %d") % [day, RunManager.total_days]
 	else:
 		_day_label.text = tr("DAY REACHED: %d") % day
