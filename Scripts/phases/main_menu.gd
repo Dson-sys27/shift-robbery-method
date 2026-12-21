@@ -506,15 +506,7 @@ func _refresh_texts() -> void:
 			10, 4, 3, 3))
 
 	_briefing_title.text = tr("HOW TO PLAY — BRIEFING")
-	var lines: PackedStringArray = [
-		tr("1. SEARCH: Pan/zoom freely, inspect guards & slots, click rooms to plot your route, then press SPACE."),
-		tr("2. HEIST: Move up to 3 steps per turn (WASD/Arrows). Click END TURN or press SHIFT to pass your turn. Reinforcements arrive from round 8!"),
-		tr("3. LOOT & NOISE: Press E in a slot room (costs 1 move, alerts patrolling guards!)."),
-		tr("4. ESCAPE: Reach the EXIT room and press E to bank your loot. Getting caught by a chasing guard ends the run!"),
-		tr("5. DEVICES: Cameras watch their whole room (big rooms: spotted again each round) and a nearby area that changes. Motion detectors switch on every other round. Both alert nearby guards."),
-		tr("6. LAYERS: [V] Guard vision  ·  [N] Noise sources  ·  [R] Route guide  ·  [ESC] Pause"),
-	]
-	_briefing_body.text = "\n\n".join(lines)
+	_briefing_body.text = UiSettings.get_briefing_text()
 	_briefing_close.text = tr("GOT IT")
 
 

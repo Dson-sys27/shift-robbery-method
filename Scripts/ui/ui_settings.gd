@@ -278,3 +278,16 @@ func _play(stream: AudioStream) -> void:
 	if _sfx_player != null and stream != null:
 		_sfx_player.stream = stream
 		_sfx_player.play()
+
+
+## How-to-play text in the current language, shared by the main and pause menus.
+func get_briefing_text() -> String:
+	var lines: PackedStringArray = [
+		tr("1. SEARCH: Pan/zoom freely, inspect guards & slots, click rooms to plot your route, then press SPACE."),
+		tr("2. HEIST: Move up to 3 steps per turn (WASD/Arrows). Click END TURN or press SHIFT to pass your turn. Reinforcements arrive from round 8!"),
+		tr("3. LOOT & NOISE: Press E in a slot room (costs 1 move, alerts patrolling guards!)."),
+		tr("4. ESCAPE: Reach the EXIT room and press E to bank your loot. Getting caught by a chasing guard ends the run!"),
+		tr("5. DEVICES: Cameras watch their whole room (big rooms: spotted again each round) and a nearby area that changes. Motion detectors switch on every other round. Both alert nearby guards."),
+		tr("6. LAYERS: [V] Guard vision  ·  [N] Noise sources  ·  [R] Route guide  ·  [ESC] Pause"),
+	]
+	return "\n\n".join(lines)
